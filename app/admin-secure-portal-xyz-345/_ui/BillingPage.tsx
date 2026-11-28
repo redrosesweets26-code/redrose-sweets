@@ -6,7 +6,8 @@ import { checkCoupon, computeBill, couponStatus, mergeItems, rupee } from "./mon
 import { useAdmin, whoIs, type FloorTab } from "./Store";
 import Catalog from "./Catalog";
 import PrintModal, { PrintFormats } from "./PrintModal";
-import BillerCard from "./BillerCard";
+import { BillerStrip, NoBillerModal } from "./BillerCard";
+import { useDraft } from "./draft";
 import { Receipt, billText, waLink, type PrintFormat } from "./receipt";
 import { Badge, Btn, Icon, Modal, WaIcon, cx, fmtTime, ago } from "./kit";
 import { deliveryPartners } from "../../lib/deliveryPartners";
@@ -32,7 +33,9 @@ const sigOf = (f: FloorTab) => f.orders.map((o) => o.id + o.status).join("|");
    the exception (an export, a zero-rated sale), not the norm. */
 const DEFAULT_GST = "5";
 
-let seq = 0;
+/* Line keys only need to be unique on screen. Starting from the clock keeps
+   them unique against lines restored from a saved draft after a reload. */
+let seq = Date.now();
 const blank = (): Line => ({ key: ++seq, productId: null, name: "", price: "", qty: 1 });
 const linesOf = (f: FloorTab): Line[] => {
   const items = mergeItems(f.orders.filter((o) => o.status !== "cancelled").flatMap((o) => o.items));
@@ -42,9 +45,22 @@ const linesOf = (f: FloorTab): Line[] => {
 export default function BillingPage({ sessionId }: { sessionId?: string }) {
   const { s, floor, act, print, now, biller } = useAdmin();
   const shop = s.settings.shopName;
-  /* "Walk-ins only" and the ordering toggle both reduce POS to counter walk-ins.
-     Either one on → the "Customer tab" mode and its tab picker drop out. */
-  const counterOnly = s.settings.walkInsOnly || !s.settings.orderingEnabled;
+  /* "Walk-ins only" reduces POS to counter walk-ins (the "Customer tab" mode
+     and its picker drop out).
+
+     The WEBSITE switches (dine-in / takeaway / delivery in Settings) must NOT
+     do this. They only stop customers ordering from the website — the waiter
+     and the admin still open tabs, and those tabs have to be billed here. This
+     used to read `|| !orderingEnabled`: with the website off, "Complete in
+     Billing" on a waiter's tab silently became a counter sale, the bill saved
+     but the tab never closed, and opening it again showed an empty bill.
+
+     A link that names a tab (?tab=…) always bills that tab, whatever else. */
+  const counterOnly = s.settings.walkInsOnly && !sessionId;
+  /* The bill being built is a draft that survives leaving this page (to sign
+     in as the biller, check an order, anything) — see _ui/draft.ts. A bill
+     opened for a particular tab keeps its own draft. */
+  const ns = `pos:${sessionId ?? "counter"}`;
 
   /* Cooked takeaway/delivery orders first — somebody is standing at the
      counter or a delivery is waiting on the invoice. Then tabs that asked for
@@ -59,35 +75,38 @@ export default function BillingPage({ sessionId }: { sessionId?: string }) {
 
   /* Default to Counter (walk-in). A direct link that names a tab still opens
      it in tab mode; open tabs on their own don't flip the default any more. */
-  const [mode, setMode] = useState<"tab" | "counter">(counterOnly ? "counter" : start ? "tab" : "counter");
-  const [sel, setSel] = useState<string | null>(start?.session.id ?? null);
-  const [lines, setLines] = useState<Line[]>(() => (start ? linesOf(start) : [blank()]));
+  const [modeRaw, setMode] = useDraft<"tab" | "counter">(ns, "mode", counterOnly ? "counter" : start ? "tab" : "counter");
+  const mode = counterOnly ? "counter" : modeRaw;
+  const [sel, setSel] = useDraft<string | null>(ns, "sel", start?.session.id ?? null);
+  const [lines, setLines] = useDraft<Line[]>(ns, "lines", () => (start ? linesOf(start) : [blank()]));
   // Opened straight from a tab ("Bill & send invoice"): fill in everything we
   // already know, falling back to whoever placed the first order — a home
   // order's session often predates us stamping the customer on it.
-  const [name, setName] = useState(start?.session.customerName || start?.orders[0]?.customerName || "");
-  const [phone, setPhone] = useState(start?.session.customerPhone || start?.orders[0]?.customerPhone || "");
-  const [sig, setSig] = useState(start ? sigOf(start) : "");
-  const [coupon, setCoupon] = useState(start?.session.couponCode ?? "");
-  const [delivery, setDelivery] = useState(start?.deliveryFee ? String(start.deliveryFee) : "");
+  const [name, setName] = useDraft(ns, "name", start?.session.customerName || start?.orders[0]?.customerName || "");
+  const [phone, setPhone] = useDraft(ns, "phone", start?.session.customerPhone || start?.orders[0]?.customerPhone || "");
+  const [sig, setSig] = useDraft(ns, "sig", start ? sigOf(start) : "");
+  const [coupon, setCoupon] = useDraft(ns, "coupon", start?.session.couponCode ?? "");
+  const [delivery, setDelivery] = useDraft(ns, "delivery", start?.deliveryFee ? String(start.deliveryFee) : "");
   // Delivery toggle: when on, the bill asks for a delivery charge and the
   // delivery partner. The partner is for Analytics only — it is not printed
   // and not mentioned in the WhatsApp message.
   // Counter walk-ins: how the food leaves the shop. Delivery is the isDelivery
   // flag below; this only chooses between eating in and takeaway.
-  const [counterKind, setCounterKind] = useState<"standing" | "takeaway">("standing");
-  const [isDelivery, setIsDelivery] = useState(!!start && (start.deliveryFee > 0 || start.mode === "delivery"));
-  const [partner, setPartner] = useState("");
+  const [counterKind, setCounterKind] = useDraft<"standing" | "takeaway">(ns, "counterKind", "standing");
+  const [isDelivery, setIsDelivery] = useDraft(ns, "isDelivery", !!start && (start.deliveryFee > 0 || start.mode === "delivery"));
+  const [partner, setPartner] = useDraft(ns, "partner", "");
   const partners = deliveryPartners();
-  const [mType, setMType] = useState<DiscountType>("amount");
-  const [mVal, setMVal] = useState("");
-  const [extra, setExtra] = useState("");
-  const [isGst, setIsGst] = useState(false);
-  const [gstPct, setGstPct] = useState(DEFAULT_GST);
-  const [pay, setPay] = useState<PayMethod>("cash");
-  const [received, setReceived] = useState("");
-  const [splitCash, setSplitCash] = useState("");
-  const [splitCard, setSplitCard] = useState("");
+  const [mType, setMType] = useDraft<DiscountType>(ns, "mType", "amount");
+  const [mVal, setMVal] = useDraft(ns, "mVal", "");
+  const [extra, setExtra] = useDraft(ns, "extra", "");
+  const [isGst, setIsGst] = useDraft(ns, "isGst", false);
+  const [gstPct, setGstPct] = useDraft(ns, "gstPct", DEFAULT_GST);
+  const [pay, setPay] = useDraft<PayMethod>(ns, "pay", "cash");
+  const [received, setReceived] = useDraft(ns, "received", "");
+  const [splitCash, setSplitCash] = useDraft(ns, "splitCash", "");
+  const [splitUpi, setSplitUpi] = useDraft(ns, "splitUpi", "");
+  const [splitCard, setSplitCard] = useDraft(ns, "splitCard", "");
+  const [noBiller, setNoBiller] = useState(false);
   const [saveOpen, setSaveOpen] = useState(false);
   const [printing, setPrinting] = useState(false);
   const [printFor, setPrintFor] = useState<Bill | null>(null);
@@ -119,6 +138,7 @@ export default function BillingPage({ sessionId }: { sessionId?: string }) {
     setPay("cash");
     setReceived("");
     setSplitCash("");
+    setSplitUpi("");
     setSplitCard("");
     if (!keepMode) setMode("counter");
   };
@@ -149,6 +169,11 @@ export default function BillingPage({ sessionId }: { sessionId?: string }) {
   const openedFor = useRef<string | null>(null);
   useEffect(() => {
     if (counterOnly || !sessionId || openedFor.current === sessionId) return;
+    // Came back to a bill already open on this tab: keep what was keyed in.
+    if (sel === sessionId) {
+      openedFor.current = sessionId;
+      return;
+    }
     const tab = floor.find((x) => x.session.id === sessionId);
     if (!tab) return;
     openedFor.current = sessionId;
@@ -156,7 +181,7 @@ export default function BillingPage({ sessionId }: { sessionId?: string }) {
     // this URL names. The ref guard means it happens exactly once per tab.
     // eslint-disable-next-line react-hooks/set-state-in-effect, react-hooks/exhaustive-deps
     pickTab(tab);
-  }, [floor, sessionId, counterOnly]);
+  }, [floor, sessionId, counterOnly, sel]);
 
   const setLine = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
 
@@ -172,11 +197,17 @@ export default function BillingPage({ sessionId }: { sessionId?: string }) {
   const recv = Number(received) || 0;
   const change = pay === "cash" && recv > 0 ? recv - calc.total : 0;
 
-  /* typing one half of a split fills the other with whatever is left of the total */
-  const rest = (v: string) => (v === "" ? "" : String(Math.max(0, Math.round((calc.total - (Number(v) || 0)) * 100) / 100)));
+  /* Split: Cash, UPI and Card — the same order as the payment buttons. Typing
+     the cash or the UPI part fills Card with whatever is left of the total. */
   const sCash = Number(splitCash) || 0;
+  const sUpi = Number(splitUpi) || 0;
   const sCard = Number(splitCard) || 0;
-  const splitOff = Math.round((calc.total - sCash - sCard) * 100) / 100;
+  const leftFor = (cash: number, upi: number) => {
+    const left = Math.round((calc.total - cash - upi) * 1000) / 1000;
+    return left > 0 ? String(left) : "";
+  };
+  const splitOff = Math.round((calc.total - sCash - sUpi - sCard) * 1000) / 1000;
+  const splitParts = [sCash, sUpi, sCard].filter((v) => v > 0).length;
 
   const problems: string[] = [];
   if (mode === "tab" && !f) problems.push("Pick a customer with an open tab.");
@@ -185,27 +216,30 @@ export default function BillingPage({ sessionId }: { sessionId?: string }) {
   if (cp && calc.couponOk && !calc.couponOk.ok) problems.push(`Coupon ${cp.code}: ${calc.couponOk.reason}.`);
   if (isGst && !(gstPct !== "" && Number(gstPct) >= 0 && Number(gstPct) <= 100)) problems.push("VAT should be a percentage between 0 and 100.");
   if (pay === "cash" && recv > 0 && recv < calc.total) problems.push("Amount received is less than the total.");
-  if (pay === "split" && (!(sCash > 0) || !(sCard > 0))) problems.push("Split payment: enter both the cash and the card amount.");
-  else if (pay === "split" && splitOff !== 0) problems.push(`Split payment: cash + card should equal ${rupee(calc.total)}.`);
+  if (pay === "split" && splitParts < 2) problems.push("Split payment: enter at least two of cash, UPI and card.");
+  else if (pay === "split" && splitOff !== 0) problems.push(`Split payment: cash + UPI + card should equal ${rupee(calc.total)}.`);
   if (isDelivery && mode === "counter" && !partner) problems.push("Choose the delivery partner.");
-  /* No name on the till, no bill. The whole point of the biller gate is that a
-     bill always says who took the money, so it comes BEFORE the money: the
-     server refuses the save too, which is what makes it a rule. */
-  if (!biller.current) {
-    /* Also while we are still asking the server who is signed in: the bill
-       row goes up in the background, so letting Save through for that moment
-       could mean a printed receipt for a bill the server then refused. */
-    problems.push(
-      biller.loading
-        ? "Checking who is on the till…"
-        : "Pick who is billing (top right) and enter your password.",
-    );
-  }
+  /* While we are still asking the server who is signed in, hold the save: the
+     bill row goes up in the background, so letting it through for that moment
+     could mean a printed receipt for a bill the server then refused. */
+  if (biller.loading) problems.push("Checking who is on the till…");
   if (phone && !okPhone(phone)) problems.push("Enter the mobile number (8 digits for Kuwait, or with country code).");
   const ready = !problems.length && !busy;
 
+  /* No name on the till, no bill. The whole point of the biller gate is that a
+     bill always says who took the money. Rather than a dead button, trying to
+     save says why and sends them to Settings — leaving this bill untouched. The
+     server refuses the save too, which is what makes it a rule. */
+  const needsBiller = () => {
+    if (biller.current) return false;
+    setSaveOpen(false);
+    setPrinting(false);
+    setNoBiller(true);
+    return true;
+  };
+
   const complete = async (via: "wa" | "print" | "none", fmt?: PrintFormat) => {
-    if (!ready) return;
+    if (!ready || needsBiller()) return;
     const w = via === "wa" ? window.open("about:blank", "_blank") : null;
     setBusy(true);
     const r = await act<Bill>("bill.create", {
@@ -228,6 +262,7 @@ export default function BillingPage({ sessionId }: { sessionId?: string }) {
       payment: pay,
       received,
       cashAmount: splitCash,
+      upiAmount: splitUpi,
       cardAmount: splitCard,
     });
     setBusy(false);
@@ -475,9 +510,9 @@ export default function BillingPage({ sessionId }: { sessionId?: string }) {
 
         {/* ================= right: summary ================= */}
         <aside className="min-w-0 space-y-4 xl:sticky xl:top-6 xl:self-start">
-          {/* Who is on the till — directly under the Counter / Customer tab
-              toggle, the first thing on this column. */}
-          <BillerCard />
+          {/* Who is on the till — signed in and off in Settings; this only
+              shows the name. */}
+          <BillerStrip />
           <div className={cx(box, "space-y-4")}>
             <dl className="divide-y divide-slate-100 rounded-2xl border border-slate-100 bg-slate-50/70 px-4 text-[12px]">
               <div className="flex items-center justify-between py-3">
@@ -742,18 +777,22 @@ export default function BillingPage({ sessionId }: { sessionId?: string }) {
                 </>
               ) : pay === "split" ? (
                 <div className="space-y-2">
-                  <p className="text-[12.5px] text-slate-500">Customer pays part in cash and part by card — enter how much of each.</p>
-                  <div className="grid grid-cols-2 gap-2">
+                  <p className="text-[12.5px] text-slate-500">Customer pays with more than one method — enter how much of each. Card fills in with what is left.</p>
+                  <div className="grid grid-cols-3 gap-2">
                     <label>
                       <span className="mb-1 block text-[12px] font-bold text-slate-700">Cash (KD)</span>
-                      <input type="number" min={0} inputMode="decimal" placeholder="0.00" className="h-12 w-full rounded-xl border border-slate-300 px-3 text-[16px] font-bold outline-none focus:border-slate-400 focus:ring-4 focus:ring-slate-100" value={splitCash} onChange={(e) => (setSplitCash(e.target.value), setSplitCard(rest(e.target.value)))} />
+                      <input type="number" min={0} inputMode="decimal" placeholder="0.00" className="h-12 w-full rounded-xl border border-slate-300 px-3 text-[16px] font-bold outline-none focus:border-slate-400 focus:ring-4 focus:ring-slate-100" value={splitCash} onChange={(e) => (setSplitCash(e.target.value), setSplitCard(leftFor(Number(e.target.value) || 0, sUpi)))} />
+                    </label>
+                    <label>
+                      <span className="mb-1 block text-[12px] font-bold text-slate-700">UPI (KD)</span>
+                      <input type="number" min={0} inputMode="decimal" placeholder="0.00" className="h-12 w-full rounded-xl border border-slate-300 px-3 text-[16px] font-bold outline-none focus:border-slate-400 focus:ring-4 focus:ring-slate-100" value={splitUpi} onChange={(e) => (setSplitUpi(e.target.value), setSplitCard(leftFor(sCash, Number(e.target.value) || 0)))} />
                     </label>
                     <label>
                       <span className="mb-1 block text-[12px] font-bold text-slate-700">Card (KD)</span>
-                      <input type="number" min={0} inputMode="decimal" placeholder="0.00" className="h-12 w-full rounded-xl border border-slate-300 px-3 text-[16px] font-bold outline-none focus:border-slate-400 focus:ring-4 focus:ring-slate-100" value={splitCard} onChange={(e) => (setSplitCard(e.target.value), setSplitCash(rest(e.target.value)))} />
+                      <input type="number" min={0} inputMode="decimal" placeholder="0.00" className="h-12 w-full rounded-xl border border-slate-300 px-3 text-[16px] font-bold outline-none focus:border-slate-400 focus:ring-4 focus:ring-slate-100" value={splitCard} onChange={(e) => setSplitCard(e.target.value)} />
                     </label>
                   </div>
-                  {(sCash > 0 || sCard > 0) && (
+                  {(sCash > 0 || sUpi > 0 || sCard > 0) && (
                     <p className={cx("flex justify-between text-[13px] font-semibold", splitOff === 0 ? "text-emerald-600" : "text-red-600")}>
                       <span>{splitOff === 0 ? "Adds up to the total" : splitOff > 0 ? "Still to collect" : "Over by"}</span>
                       <span>{splitOff === 0 ? rupee(calc.total) : rupee(Math.abs(splitOff))}</span>
@@ -776,7 +815,7 @@ export default function BillingPage({ sessionId }: { sessionId?: string }) {
               >
                 <WaIcon size={20} /> Save &amp; Send on WhatsApp
               </button>
-              <Btn size="lg" kind="dark" icon="print" disabled={!ready} onClick={() => (setPrinting(true), setSaveOpen(true))} className="w-full uppercase">
+              <Btn size="lg" kind="dark" icon="print" disabled={!ready} onClick={() => { if (!needsBiller()) { setPrinting(true); setSaveOpen(true); } }} className="w-full uppercase">
                 Public Print
               </Btn>
               <Btn size="lg" kind="red" disabled={!ready} onClick={() => complete("none")} className="w-full uppercase">
@@ -836,6 +875,7 @@ export default function BillingPage({ sessionId }: { sessionId?: string }) {
         </div>
       </Modal>
       <PrintModal bill={printFor} onClose={() => setPrintFor(null)} />
+      <NoBillerModal open={noBiller} onClose={() => setNoBiller(false)} />
       <Modal
         open={!!done}
         onClose={() => setDone(null)}

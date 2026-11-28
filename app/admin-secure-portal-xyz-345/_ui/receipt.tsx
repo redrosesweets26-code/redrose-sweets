@@ -6,7 +6,16 @@ import { publicLink } from "../../lib/publicUrl";
 import { shopIdentity } from "../../lib/shop";
 import { WA } from "../../lib/waLink";
 
-const PAY = { cash: "Cash", upi: "UPI", card: "Card", split: "Cash + Card", none: "—" } as const;
+const PAY = { cash: "Cash", upi: "UPI", card: "Card", split: "Split", none: "—" } as const;
+
+/** The parts of a split payment that actually took money, in the till's own
+ *  order: Cash, UPI, Card. */
+const splitParts = (b: Bill) =>
+  ([["Cash", b.cashAmount], ["UPI", b.upiAmount], ["Card", b.cardAmount]] as const).filter(([, v]) => (v || 0) > 0);
+
+/** "Cash + UPI" for a split, the plain method otherwise. */
+export const payLabel = (b: Bill) =>
+  b.payment === "split" ? splitParts(b).map(([t]) => t).join(" + ") || PAY.split : PAY[b.payment];
 
 /* How the food left the shop, in the customer's words. A delivery must say
    "Delivery" on the paper even when the delivery itself was free, so this
@@ -69,7 +78,7 @@ export function billText(b: Bill, shop: string, publicUrl = "") {
   if (b.isGst && b.gstAmount > 0) L.push(`VAT (${b.gstPercent}%): ${rupee(b.gstAmount)}`);
   L.push(
     `${WA.money} Total: *${rupee(b.total)}*`,
-    `${WA.card} Paid by ${PAY[b.payment]}`,
+    `${WA.card} Paid by ${payLabel(b)}`,
     "",
     `View your invoice ${WA.down}`,
     invoiceUrl(b, publicUrl),
@@ -198,7 +207,7 @@ export function Sheet({ b, shop, size, hideSize = false }: { b: Bill; shop: stri
         <div className="inv__r">
           <span>Order type</span>
           <b>{orderTypeLabel(b)}</b>
-          <p>Paid by {PAY[b.payment]}</p>
+          <p>Paid by {payLabel(b)}</p>
         </div>
       </section>
 
@@ -242,8 +251,9 @@ export function Sheet({ b, shop, size, hideSize = false }: { b: Bill; shop: stri
         </div>
         {b.payment === "split" ? (
           <>
-            <div><dt>Received · Cash</dt><dd>{rupee(b.cashAmount)}</dd></div>
-            <div><dt>Received · Card</dt><dd>{rupee(b.cardAmount)}</dd></div>
+            {splitParts(b).map(([t, v]) => (
+              <div key={t}><dt>Received · {t}</dt><dd>{rupee(v)}</dd></div>
+            ))}
           </>
         ) : (
           <div><dt>Received · {PAY[b.payment]}</dt><dd>{rupee(b.received)}</dd></div>
@@ -341,8 +351,9 @@ function Thermal({ b, shop, roll }: { b: Bill; shop: string; roll: 2 | 3 }) {
         </div>
         {b.payment === "split" ? (
           <>
-            <div className="row"><span>Cash</span><span>{rupee(b.cashAmount)}</span></div>
-            <div className="row"><span>Card</span><span>{rupee(b.cardAmount)}</span></div>
+            {splitParts(b).map(([t, v]) => (
+              <div key={t} className="row"><span>{t}</span><span>{rupee(v)}</span></div>
+            ))}
           </>
         ) : (
           <div className="row"><span>Paid · {PAY[b.payment]}</span><span>{rupee(b.received)}</span></div>

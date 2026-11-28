@@ -6,13 +6,14 @@ import type { Bill } from "./types";
 import { rupee } from "./money";
 import { CHANNEL_LABEL, channelOf, inRange, rangeOf, type Period } from "./analytics";
 import { useAdmin } from "./Store";
-import { billText, waLink } from "./receipt";
+import { billText, payLabel, waLink } from "./receipt";
 import PrintModal from "./PrintModal";
 import { Badge, Btn, Empty, Icon, Modal, Page, PageHead, SearchBox, WaIcon, cx, downloadExcel, fmtDate, fmtDateTime, fmtTime } from "./kit";
 
 type DateF = Extract<Period, "today" | "week" | "month" | "custom"> | "any";
 
-const PAY = { cash: "Cash", upi: "UPI", card: "Card", split: "Cash + Card", none: "—" } as const;
+/** The "Billed by" filter's value for bills with no biller on them. */
+const NO_NAME = "\u0000none";
 
 const th = "px-3 py-4 text-left text-[10.5px] font-bold uppercase tracking-[0.12em] text-slate-500 whitespace-nowrap";
 const td = "px-3 py-4 text-[13px] whitespace-nowrap";
@@ -36,7 +37,7 @@ function Chip({ on, children, onClick, tone = "red" }: { on: boolean; children: 
 }
 
 export default function OrdersPage() {
-  const { s, act, confirm, toast } = useAdmin();
+  const { s, act, confirm, toast, biller } = useAdmin();
   /* Voiding and deleting a bill both ask for the manager password — the
      confirm dialog does it (see _ui/Shell.tsx), and /api/db refuses the write
      without it, so the buttons can simply be here for everyone. */
@@ -45,6 +46,8 @@ export default function OrdersPage() {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [q, setQ] = useState("");
+  /* "all", a biller's name, or NO_NAME. */
+  const [by, setBy] = useState<string>("all");
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 25;
   const [bill, setBill] = useState<Bill | null>(null);
@@ -67,18 +70,25 @@ export default function OrdersPage() {
   const range = date === "any" ? null : rangeOf(date, from, to);
   const needle = q.trim().toLowerCase();
 
+  const billerOptions = useMemo(
+    () => [...new Set([...biller.names, ...s.bills.map((b) => b.biller || "").filter(Boolean)])],
+    [biller.names, s.bills],
+  );
+  const hasUnnamed = useMemo(() => s.bills.some((b) => !b.biller), [s.bills]);
+
   const bills = useMemo(
     () =>
       s.bills
         .filter((b) => (type === "all" || channelOf(b) === type) && inRange(b.createdAt, range))
+        .filter((b) => by === "all" || (by === NO_NAME ? !b.biller : b.biller === by))
         .filter((b) => !needle || `${b.invoiceNo} ${b.customerName} ${b.customerPhone} ${b.biller ?? ""} ${b.couponCode ?? ""} ${b.items.map((i) => i.name).join(" ")}`.toLowerCase().includes(needle))
         .sort((a, b) => b.createdAt - a.createdAt),
-    [s.bills, type, range, needle],
+    [s.bills, type, range, needle, by],
   );
 
   /* Any filter change starts the list again from page 1 (otherwise an invisible
      page number carries over to a shorter result set). */
-  useEffect(() => { setPage(1); }, [type, date, from, to, needle]);
+  useEffect(() => { setPage(1); }, [type, date, from, to, needle, by]);
 
   /* The bills on screen as an Excel workbook with real columns. */
   const exportRows = (): (string | number)[][] => [
@@ -108,7 +118,7 @@ export default function OrdersPage() {
       <div className="mb-5 flex flex-col gap-4 rounded-2xl border border-slate-100 p-5 shadow-[0_2px_10px_-2px_rgba(15,23,42,.08)] lg:flex-row lg:items-center lg:justify-between">
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="w-14 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">Type</span>
+            <span className="w-[78px] shrink-0 whitespace-nowrap text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">Type</span>
             {(
               [
                 ["all", "All bills"],
@@ -123,7 +133,7 @@ export default function OrdersPage() {
             ))}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="w-14 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">Date</span>
+            <span className="w-[78px] shrink-0 whitespace-nowrap text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">Date</span>
             {(
               [
                 ["today", "Today"],
@@ -147,6 +157,25 @@ export default function OrdersPage() {
                 to
                 <input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} className="h-8 rounded-lg border border-slate-200 px-2 text-slate-800" />
               </span>
+            )}
+          </div>
+          {/* Who put the bill in — every biller from Settings, plus anybody
+              who still has bills on record. "No name" = bills saved before
+              the shop started recording the biller. */}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="w-[78px] shrink-0 whitespace-nowrap text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">Billed by</span>
+            <Chip on={by === "all"} onClick={() => setBy("all")}>
+              Everyone
+            </Chip>
+            {billerOptions.map((n) => (
+              <Chip key={n} on={by === n} onClick={() => setBy(n)}>
+                {n}
+              </Chip>
+            ))}
+            {hasUnnamed && (
+              <Chip on={by === NO_NAME} onClick={() => setBy(NO_NAME)}>
+                No name
+              </Chip>
             )}
           </div>
         </div>
@@ -205,7 +234,7 @@ export default function OrdersPage() {
                       <Badge tone={channelOf(b) === "delivery" ? "violet" : channelOf(b) === "takeaway" ? "sky" : "orange"}>{CHANNEL_LABEL[channelOf(b)]}</Badge>
                     </td>
                     <td className={cx(td, "font-bold text-slate-900")}>{rupee(b.total)}</td>
-                    <td className={cx(td, "text-slate-600")}>{PAY[b.payment]}</td>
+                    <td className={cx(td, "text-slate-600")}>{payLabel(b)}</td>
                     <td className={cx(td, "text-slate-600")}>{fmtDate(b.createdAt)}</td>
                     <td className={cx(td, "text-center")}>{b.status === "completed" ? <Badge tone="green">Completed</Badge> : <Badge tone="slate">Void</Badge>}</td>
                     <td className={cx(td, "text-right")}>
@@ -360,7 +389,7 @@ export default function OrdersPage() {
                 <dd className="adm-num font-extrabold">{rupee(bill.total)}</dd>
               </div>
               <div className="flex justify-between text-slate-500">
-                <dt>Paid · {PAY[bill.payment]}</dt>
+                <dt>Paid · {payLabel(bill)}</dt>
                 <dd>
                   {rupee(bill.received)}
                   {bill.change > 0 && ` (change ${rupee(bill.change)})`}
