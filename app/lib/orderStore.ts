@@ -404,6 +404,15 @@ export function addOrder(input: {
   /** The customer's remark ("no sugar", "call before you come"). */
   note?: string;
 }): Order {
+  return addOrderWithResult(input).order;
+}
+
+/** addOrder, plus a promise that settles once the SERVER has answered.
+ *  `error` is the server's reason when it refused the order (a switched-off
+ *  mode, a sold-out item…); null when the order is in. The customer menu waits
+ *  on this before it says "order placed", so a refused order is never shown to
+ *  the customer as a success. */
+export function addOrderWithResult(input: Parameters<typeof addOrder>[0]): { order: Order; done: Promise<{ error: string | null }> } {
   const mode = input.mode ?? 'table';
   const sessionId = resolveSessionId({
     table: input.table,
@@ -441,7 +450,7 @@ export function addOrder(input: {
     note: input.note?.trim() || undefined,
   };
   store.patchLocal((cur) => [newOrder, ...cur]);
-  void settleSessionId(sessionId).then((finalId) => {
+  const done = settleSessionId(sessionId).then((finalId) => {
     if (finalId !== sessionId) {
       // Session was de-duplicated against an already-open one for this table.
       store.patchLocal((cur) => cur.map((o) => (o.id === newOrder.id ? { ...o, sessionId: finalId } : o)));
@@ -452,13 +461,14 @@ export function addOrder(input: {
         console.error('[orders] add failed', error.message);
         // The server refused it (or it never arrived): drop the optimistic copy.
         store.patchLocal((cur) => cur.filter((o) => o.id !== newOrder.id));
-        return;
+        return { error: error.message || 'Your order could not be placed.' };
       }
       // Settle only once the order row exists, so the bill can see it.
       if (input.billImmediately) billSession(finalId, input.paidMethod);
+      return { error: null };
     });
-  });
-  return newOrder;
+  }).catch(() => ({ error: 'Network error — your order was not placed. Please try again.' }));
+  return { order: newOrder, done };
 }
 
 // Columns the new customer-ordering flow added. If the live DB hasn't had the

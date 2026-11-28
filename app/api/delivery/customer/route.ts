@@ -6,6 +6,7 @@ import { checkCoupon, consumeCoupon, priceItems, TAX_RATE } from '../../../lib/s
 import { buildQuote, type QuoteTarget } from '../../../lib/delivery/server';
 import { hydrate, newId, type Row } from '../../../lib/delivery/service';
 import { onlinePaymentAvailable, refundPayment, startOnlinePayment } from '../../../lib/payments';
+import { MODE_CLOSED_MESSAGE, loadOps } from '../../../lib/server/ops';
 
 // Signed-in customers: place a delivery order, track it, manage saved addresses.
 // The customer id always comes from the verified sign-in, never from the body.
@@ -28,6 +29,8 @@ function cleanAddress(raw: unknown, areaName?: string): Record<string, string> {
 
 async function checkout(sb: NonNullable<ReturnType<typeof getServerSupabase>>, customer: Customer, body: Row, origin: string) {
   throttle(`dc:${customer.id}`, 30);
+  // Delivery switched off in the panel's Settings → no delivery orders.
+  if (!(await loadOps(sb)).delivery) throw deny(MODE_CLOSED_MESSAGE.delivery);
   const target: QuoteTarget = {};
   if (typeof body.areaId === 'string') target.areaId = body.areaId.slice(0, 40);
   if (body.lat !== undefined && body.lng !== undefined) {

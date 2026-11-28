@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import {
   subscribeToWholesaleBills, getWholesaleBillsSnapshot, getWholesaleBillsServerSnapshot,
-  deleteWholesaleBill, PAYMENT_LABEL, round3,
+  deleteWholesaleBill, PAYMENT_LABEL, paymentLabel, round3,
   type WholesaleBill, type WholesalePayment,
 } from "../../lib/wholesaleStore";
 import { inRange, rangeOf, type Period } from "./analytics";
@@ -22,6 +22,8 @@ import { Badge, Empty, Icon, Page, PageHead, SearchBox, WaIcon, cx, downloadExce
 
 type DateF = Extract<Period, "today" | "week" | "month" | "custom"> | "any";
 type PayF = "all" | WholesalePayment;
+/** The "Billed by" filter's value for bills with no biller on them. */
+const NO_NAME = "\u0000none";
 
 const th = "px-3 py-4 text-left text-[10.5px] font-bold uppercase tracking-[0.12em] text-slate-500 whitespace-nowrap";
 const td = "px-3 py-4 text-[13px] whitespace-nowrap";
@@ -45,7 +47,7 @@ function Chip({ on, children, onClick, tone = "red" }: { on: boolean; children: 
 }
 
 export default function WholesaleOrdersPage() {
-  const { s, confirm, toast } = useAdmin();
+  const { s, confirm, toast, biller } = useAdmin();
   /* Deleting a wholesale bill asks for the manager password, the same rule as
      the shop's order history: the confirm dialog asks (see _ui/Shell.tsx) and
      /api/db refuses the delete without it. */
@@ -56,8 +58,10 @@ export default function WholesaleOrdersPage() {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [q, setQ] = useState("");
+  /* "all", a biller's name, or NO_NAME. */
+  const [by, setBy] = useState<string>("all");
   // The page number belongs to one set of filters; change a filter and it is page 1 again.
-  const filterSig = `${payF}|${date}|${from}|${to}|${q.trim().toLowerCase()}`;
+  const filterSig = `${payF}|${date}|${from}|${to}|${q.trim().toLowerCase()}|${by}`;
   const [pg, setPg] = useState({ page: 1, sig: filterSig });
   const page = pg.sig === filterSig ? pg.page : 1;
   const PAGE_SIZE = 25;
@@ -74,13 +78,20 @@ export default function WholesaleOrdersPage() {
   const range = date === "any" ? null : rangeOf(date, from, to);
   const needle = q.trim().toLowerCase();
 
+  const billerOptions = useMemo(
+    () => [...new Set([...biller.names, ...all.map((b) => b.biller).filter(Boolean)])],
+    [biller.names, all],
+  );
+  const hasUnnamed = useMemo(() => all.some((b) => !b.biller), [all]);
+
   const bills = useMemo(
     () =>
       all
         .filter((b) => (payF === "all" || b.payment === payF) && inRange(b.createdAt, range))
+        .filter((b) => by === "all" || (by === NO_NAME ? !b.biller : b.biller === by))
         .filter((b) => !needle || `${b.id} ${b.customerName} ${b.customerPhone} ${b.biller} ${b.items.map((i) => i.name).join(" ")}`.toLowerCase().includes(needle))
         .sort((a, b) => b.createdAt - a.createdAt),
-    [all, payF, range, needle],
+    [all, payF, range, needle, by],
   );
 
   /* The bills on screen as an Excel workbook: one sheet of bills, one of the
@@ -90,8 +101,8 @@ export default function WholesaleOrdersPage() {
       {
         name: "Wholesale bills",
         rows: [
-          ["Invoice", "Billed by", "Customer", "Mobile", "Items", "Subtotal", "Discount", "Delivery", "Delivery partner", "Extra", "VAT %", "VAT amount", "Total", "Payment", "Cash", "Card", "Date", "Time"],
-          ...bills.map((b) => [b.id, b.biller, b.customerName, b.customerPhone, b.items.length, b.subtotal, b.discount, b.deliveryFee, b.deliveryPartner, b.extra, b.gstPercent, b.gstAmount, b.total, PAYMENT_LABEL[b.payment], b.payment === "cash" ? b.total : b.cashAmount, b.payment === "card" ? b.total : b.cardAmount, fmtDate(b.createdAt), fmtTime(b.createdAt)]),
+          ["Invoice", "Billed by", "Customer", "Mobile", "Items", "Subtotal", "Discount", "Delivery", "Delivery partner", "Extra", "VAT %", "VAT amount", "Total", "Payment", "Cash", "UPI", "Card", "Date", "Time"],
+          ...bills.map((b) => [b.id, b.biller, b.customerName, b.customerPhone, b.items.length, b.subtotal, b.discount, b.deliveryFee, b.deliveryPartner, b.extra, b.gstPercent, b.gstAmount, b.total, PAYMENT_LABEL[b.payment], b.payment === "cash" ? b.total : b.cashAmount, b.upiAmount, b.payment === "card" ? b.total : b.cardAmount, fmtDate(b.createdAt), fmtTime(b.createdAt)]),
           [],
           ["Total", "", "", "", "", round3(bills.reduce((a, b) => a + b.subtotal, 0)), round3(bills.reduce((a, b) => a + b.discount, 0)), round3(bills.reduce((a, b) => a + b.deliveryFee, 0)), "", round3(bills.reduce((a, b) => a + b.extra, 0)), "", round3(bills.reduce((a, b) => a + b.gstAmount, 0)), round3(bills.reduce((a, b) => a + b.total, 0))],
         ],
@@ -125,14 +136,14 @@ export default function WholesaleOrdersPage() {
       <div className="mb-5 flex flex-col gap-4 rounded-2xl border border-slate-100 p-5 shadow-[0_2px_10px_-2px_rgba(15,23,42,.08)] lg:flex-row lg:items-center lg:justify-between">
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="w-14 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">Type</span>
+            <span className="w-[78px] shrink-0 whitespace-nowrap text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">Type</span>
             {(
               [
                 ["all", "All bills"],
                 ["cash", "Cash"],
                 ["upi", "UPI"],
                 ["card", "Card"],
-                ["split", "Cash + Card"],
+                ["split", "Split"],
               ] as const
             ).map(([v, t]) => (
               <Chip key={v} on={payF === v} onClick={() => setPayF(v)}>
@@ -141,7 +152,7 @@ export default function WholesaleOrdersPage() {
             ))}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="w-14 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">Date</span>
+            <span className="w-[78px] shrink-0 whitespace-nowrap text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">Date</span>
             {(
               [
                 ["today", "Today"],
@@ -165,6 +176,25 @@ export default function WholesaleOrdersPage() {
                 to
                 <input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} className="h-8 rounded-lg border border-slate-200 px-2 text-slate-800" />
               </span>
+            )}
+          </div>
+          {/* Who put the bill in — every biller from Settings, plus anybody
+              who still has bills on record. "No name" = bills saved before
+              the shop started recording the biller. */}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="w-[78px] shrink-0 whitespace-nowrap text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">Billed by</span>
+            <Chip on={by === "all"} onClick={() => setBy("all")}>
+              Everyone
+            </Chip>
+            {billerOptions.map((n) => (
+              <Chip key={n} on={by === n} onClick={() => setBy(n)}>
+                {n}
+              </Chip>
+            ))}
+            {hasUnnamed && (
+              <Chip on={by === NO_NAME} onClick={() => setBy(NO_NAME)}>
+                No name
+              </Chip>
             )}
           </div>
         </div>
@@ -222,7 +252,7 @@ export default function WholesaleOrdersPage() {
                     <Badge tone="violet">Wholesale</Badge>
                   </td>
                   <td className={cx(td, "font-bold text-slate-900")}>{rupee(b.total)}</td>
-                  <td className={cx(td, "text-slate-600")}>{PAYMENT_LABEL[b.payment]}</td>
+                  <td className={cx(td, "text-slate-600")}>{paymentLabel(b)}</td>
                   <td className={cx(td, "text-slate-600")}>{fmtDate(b.createdAt)}</td>
                   <td className={cx(td, "text-center")}><Badge tone="green">Completed</Badge></td>
                   <td className={cx(td, "text-right")}>

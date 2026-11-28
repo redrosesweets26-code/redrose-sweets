@@ -9,15 +9,15 @@
 // the kitchen.
 
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
-import { subscribeToOps, getOpsSnapshot, getOpsServerSnapshot, opsFrom } from '../lib/opsStore';
+import { subscribeToOps, getOpsSnapshot, getOpsServerSnapshot, opsFrom, refreshOps } from '../lib/opsStore';
 import Link from 'next/link';
 import {
   ShoppingBag, Minus, Plus, ChevronLeft, CheckCircle2, Loader2, Tag, X, Search,
-  Bike, PackageCheck, MapPin, LogIn, LogOut, Send, QrCode, User, Mail, Phone,
+  Bike, PackageCheck, MapPin, LogIn, LogOut, Send, User, Mail, Phone,
   ClipboardList, CalendarClock, Home, Receipt, Clock, PlusCircle, ChevronRight,
 } from 'lucide-react';
 import {
-  addOrder, type DeliveryAddress, type OrderMode,
+  addOrderWithResult, type DeliveryAddress, type OrderMode,
   getOrdersSnapshot, getOrdersServerSnapshot, subscribeToOrders, orderLabel,
   getUserOpenDineInTab, type UserOpenTab, type Order,
 } from '../lib/orderStore';
@@ -294,14 +294,35 @@ export default function MenuPage() {
 
   const allMenuItems = useSyncExternalStore(subscribeToMenu, getMenuSnapshot, getMenuServerSnapshot);
 
-  /* Is the shop taking orders from the website at all?
-     The owner flips this in the admin panel (Online orders). With it off this
-     page is a menu and nothing else: every item, every price and every photo
-     stay exactly as they are, but there is no way to send an order. The server
-     refuses a customer order as well (app/lib/server/ops.ts), so this is what
-     the page SHOWS, not what enforces it. */
+  /* Which ways of ordering the shop is taking from the website.
+     The owner switches dine-in, takeaway and delivery on and off one by one in
+     the admin panel's Settings. One that is off is still shown at checkout but
+     greyed out and cannot be picked; with all three off this page is a menu and
+     nothing else — every item, price and photo stays, but nothing can be
+     ordered. The server refuses a customer order of a closed kind as well
+     (app/lib/server/ops.ts), so this is what the page SHOWS, not what enforces it. */
   const opsRows = useSyncExternalStore(subscribeToOps, getOpsSnapshot, getOpsServerSnapshot);
-  const canOrder = opsFrom(opsRows).orderingEnabled;
+  const ops = opsFrom(opsRows);
+  const canOrder = ops.orderingEnabled;
+  const modeOpenIn = (o: { dineIn: boolean; takeaway: boolean; delivery: boolean }, m: CheckoutMode) =>
+    m === 'table' ? o.dineIn : m === 'takeaway' ? o.takeaway : o.delivery;
+  const modeOpen = (m: CheckoutMode) => modeOpenIn(ops, m);
+  const modeName = (m: CheckoutMode) => (m === 'table' ? 'Dine-in' : m === 'takeaway' ? 'Takeaway' : 'Delivery');
+
+  /* Realtime normally pushes a switch change to this page the moment the owner
+     flips it. As a backstop, re-read the switches whenever the customer comes
+     back to this tab and whenever they open the basket — so a page left open in
+     the background never shows options the shop has since turned off. */
+  useEffect(() => {
+    const onBack = () => { if (document.visibilityState === 'visible') void refreshOps(); };
+    document.addEventListener('visibilitychange', onBack);
+    window.addEventListener('focus', onBack);
+    return () => {
+      document.removeEventListener('visibilitychange', onBack);
+      window.removeEventListener('focus', onBack);
+    };
+  }, []);
+  const openModeNames = [ops.dineIn && 'dine-in', ops.takeaway && 'takeaway', ops.delivery && 'delivery'].filter(Boolean) as string[];
 
   const menu = allMenuItems.filter(m => m.status === 'active');
   // Categories reflect what the admin actually created (built-ins + any custom
@@ -466,6 +487,8 @@ export default function MenuPage() {
   // button, the SignInGate's onSignedIn callback (so sign-in → mode happens in
   // one click with no useEffect race), and the Google-OAuth resume path.
   const advanceToCheckoutMode = () => {
+    // Show the mode tiles with the shop's switches as they are NOW.
+    void refreshOps();
     setPendingCheckout(false);
     setSignInOpen(false);
     setIsCartOpen(true);
@@ -555,6 +578,7 @@ export default function MenuPage() {
   }, [isCartOpen]);
 
   const chooseMode = (mode: CheckoutMode) => {
+    if (!modeOpen(mode)) return;
     setSelectedMode(mode);
     setAttachToTab(false);
     setFormError(null);
@@ -564,7 +588,7 @@ export default function MenuPage() {
   // Dine-in, but the customer already has an open tab: append to it. No table
   // re-pick — the items land on the same running bill until the admin closes it.
   const chooseAddToTab = () => {
-    if (!myOpenTab) return;
+    if (!myOpenTab || !ops.dineIn) return;
     setSelectedMode('table');
     setAttachToTab(true);
     setTableInput(String(myOpenTab.table));
@@ -615,6 +639,11 @@ export default function MenuPage() {
 
   const submit = () => {
     if (!auth.user || !selectedMode) { setSignInOpen(true); return; }
+    // Switched off in the panel while this checkout was open.
+    if (!modeOpen(selectedMode)) {
+      setFormError(`${modeName(selectedMode)} isn't available right now — please go back and choose another option.`);
+      return;
+    }
     if (!phone.trim()) { setFormError('A phone number is required so we can reach you.'); return; }
     if (selectedMode === 'table' && !attachToTab) {
       const n = Number(tableInput);
@@ -660,7 +689,17 @@ export default function MenuPage() {
       return [{ id: key, name: line.name, price: line.price, qty }];
     });
 
-    setTimeout(() => {
+    const mode = selectedMode;
+    setTimeout(async () => {
+      /* Ask the database, not this page's copy, whether this kind of order is
+         still being taken. The owner may have switched it off while the
+         customer was choosing — and the page only finds out through Realtime. */
+      const fresh = await refreshOps({ force: true });
+      if (!modeOpenIn(fresh, mode)) {
+        setStep('details');
+        setFormError(`${modeName(mode)} isn't available right now — your basket is saved. Please go back and choose another option.`);
+        return;
+      }
       const customer = {
         userId: auth.user!.id,
         name: auth.user!.name ?? undefined,
@@ -669,9 +708,9 @@ export default function MenuPage() {
       };
       // Dine-in appending to an existing tab: reuse that session (and its table)
       // so the new items land on the same running bill.
-      const attach = selectedMode === 'table' && attachToTab && myOpenTab;
-      const order = addOrder({
-        table: selectedMode === 'table' ? (attach ? myOpenTab!.table : Number(tableInput)) : 0,
+      const attach = mode === 'table' && attachToTab && myOpenTab;
+      const { order, done } = addOrderWithResult({
+        table: mode === 'table' ? (attach ? myOpenTab!.table : Number(tableInput)) : 0,
         items,
         priority: 'normal',
         subtotal: cartTotal,
@@ -679,38 +718,48 @@ export default function MenuPage() {
         // Delivery is part of what the customer owes, so it rides on the
         // order's total. The server re-prices the fee from the area's weight
         // brackets and will correct this if the browser got it wrong.
-        total: grandTotal + (selectedMode === 'delivery' ? deliveryFee : 0),
+        total: grandTotal + (mode === 'delivery' ? deliveryFee : 0),
         source: 'customer',
-        mode: selectedMode,
+        mode: mode,
         discount: discount > 0 ? discount : undefined,
         couponCode: appliedCoupon?.code,
-        deliveryFee: selectedMode === 'delivery' ? deliveryFee : undefined,
+        deliveryFee: mode === 'delivery' ? deliveryFee : undefined,
         sessionId: attach ? myOpenTab!.sessionId : undefined,
         customer,
-        deliveryAddress: selectedMode === 'delivery' ? address : undefined,
+        deliveryAddress: mode === 'delivery' ? address : undefined,
         note: remark.trim() || undefined,
         // No explicit status: a dine-in order goes straight to the chef, a
         // takeaway or delivery queues for the admin. addOrder decides, and the
         // server decides again — the two agree.
       });
+      /* Wait for the server's answer before telling the customer anything.
+         If it refused (a mode switched off a moment ago, an item that just
+         sold out…), they stay on the checkout with their basket and see why —
+         no "order placed", no WhatsApp message for an order that never was. */
+      const { error } = await done;
+      if (error) {
+        setStep('details');
+        setFormError(`${error} Your basket is saved.`);
+        return;
+      }
       // The server counts the redemption when it prices the order (see
       // consumeCoupon in /api/db), so counting it here too burned every coupon
       // twice and hit the usage limit after half the orders.
       setLastOrderId(order.id);
       setLastSessionId(order.sessionId ?? null);
-      setLastMode(selectedMode);
-      if (selectedMode === 'takeaway' || selectedMode === 'delivery') {
+      setLastMode(mode);
+      if (mode === 'takeaway' || mode === 'delivery') {
         // Keep the exact message input around: "Open WhatsApp again" has to
         // resend THIS order. It used to rebuild the message from the cart,
         // which placeOrder empties two lines below — so the second message
         // went out with no items and a different invoice number.
         const waInput: WhatsAppOrderInput = {
           order,
-          mode: selectedMode,
+          mode: mode,
           customer,
-          address: selectedMode === 'delivery' ? address : undefined,
-          deliveryFee: selectedMode === 'delivery' ? deliveryFee : 0,
-          pickupTime: selectedMode === 'takeaway' ? pickupTime : undefined,
+          address: mode === 'delivery' ? address : undefined,
+          deliveryFee: mode === 'delivery' ? deliveryFee : 0,
+          pickupTime: mode === 'takeaway' ? pickupTime : undefined,
           note: remark.trim() || undefined,
         };
         setLastWhatsApp(waInput);
@@ -862,9 +911,11 @@ export default function MenuPage() {
 
             <div className={`anim-fade-up mt-7 ${canOrder ? 'flex' : 'hidden'} flex-wrap items-center gap-4 font-body text-[10px] font-medium uppercase tracking-[0.26em] text-brand-gold-light/85`}>
               <span className="flex items-center gap-2"><span className="h-1 w-1 rounded-full bg-brand-gold-light/80" /> 12 items</span>
-              <span className="flex items-center gap-2"><span className="h-1 w-1 rounded-full bg-brand-gold-light/80" /> Dine-in</span>
-              <span className="flex items-center gap-2"><span className="h-1 w-1 rounded-full bg-brand-gold-light/80" /> Takeaway</span>
-              <span className="flex items-center gap-2"><span className="h-1 w-1 rounded-full bg-brand-gold-light/80" /> Delivery</span>
+              {([['Dine-in', ops.dineIn], ['Takeaway', ops.takeaway], ['Delivery', ops.delivery]] as const).map(([label, on]) => (
+                <span key={label} className={`flex items-center gap-2 ${on ? '' : 'line-through opacity-40 blur-[0.5px]'}`} title={on ? undefined : 'Not available right now'}>
+                  <span className="h-1 w-1 rounded-full bg-brand-gold-light/80" /> {label}
+                </span>
+              ))}
             </div>
           </div>
 
@@ -962,22 +1013,9 @@ export default function MenuPage() {
         </h2>
         <p className="mx-auto mt-5 max-w-xl font-body text-sm text-brand-wine/60">
           {canOrder
-            ? "Browse freely — you'll choose dine-in, takeaway or delivery at checkout."
-            : "Have a look at everything we bake. Online ordering isn't open yet — come to the shop or call us to order."}
+            ? `Browse freely — you'll choose ${openModeNames.length > 1 ? `${openModeNames.slice(0, -1).join(', ')} or ${openModeNames[openModeNames.length - 1]}` : openModeNames[0]} at checkout.`
+            : 'Have a look at everything we bake.'}
         </p>
-        {/* Ordering switched off in the admin panel. The whole menu stays
-            exactly as it is; this says why there is nothing to tap. */}
-        {!canOrder && (
-          <div className="mx-auto mt-6 max-w-xl rounded-2xl border border-brand-gold/40 bg-brand-cream px-5 py-4">
-            <p className="font-body text-[11px] font-bold uppercase tracking-[0.2em] text-brand-red">
-              Ordering from the website is closed
-            </p>
-            <p className="mt-2 font-body text-sm text-brand-wine/70">
-              We&apos;re taking orders at the counter for now. Everything below is on the shelf today
-              {BRAND.phoneDisplay ? <> — call <a href={BRAND.telHref} className="font-semibold text-brand-red underline">{BRAND.phoneDisplay}</a> to place an order.</> : "."}
-            </p>
-          </div>
-        )}
       </div>
 
       {bestSellers.length > 0 && (
@@ -1373,7 +1411,7 @@ export default function MenuPage() {
 
                 {step === 'mode' && (
                   <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-6 md:p-8">
-                    {myOpenTab && (
+                    {myOpenTab && ops.dineIn && (
                       <button
                         onClick={chooseAddToTab}
                         className="group flex items-center gap-5 rounded-3xl border-2 border-brand-red/50 bg-brand-red/5 p-5 text-left transition-all hover:-translate-y-0.5 hover:border-brand-red hover:shadow-lg"
@@ -1398,23 +1436,20 @@ export default function MenuPage() {
                         ? "Start a separate tab at another table instead."
                         : "You're seated at a table in the shop. We'll add this to your table's tab."}
                       onClick={() => chooseMode('table')}
+                      disabled={!ops.dineIn}
                     />
                     <ModeTile
                       icon={<PackageCheck size={22} />} title="Takeaway"
                       body="Order ahead and pick up at the shop. Cash at the counter."
                       onClick={() => chooseMode('takeaway')}
+                      disabled={!ops.takeaway}
                     />
                     <ModeTile
                       icon={<Bike size={22} />} title="Delivery"
                       body="We bring it to your address. Cash on delivery across Kuwait."
                       onClick={() => chooseMode('delivery')}
+                      disabled={!ops.delivery}
                     />
-                    <div className="mt-2 rounded-2xl border border-brand-gold/30 bg-white/60 p-4 text-brand-wine/70">
-                      <p className="flex items-start gap-2 font-body text-xs leading-relaxed">
-                        <QrCode size={14} className="mt-0.5 shrink-0" />
-                        <span>Already at a table? Just scan the QR there — it auto-fills your table number.</span>
-                      </p>
-                    </div>
                   </div>
                 )}
 
@@ -2261,7 +2296,28 @@ function Field({ label, required, children }: { label: string; required?: boolea
   );
 }
 
-function ModeTile({ icon, title, body, onClick }: { icon: React.ReactNode; title: string; body: string; onClick: () => void }) {
+function ModeTile({ icon, title, body, onClick, disabled }: { icon: React.ReactNode; title: string; body: string; onClick: () => void; disabled?: boolean }) {
+  /* Switched off by the shop: still shown, so the customer knows it exists,
+     but greyed and blurred out and impossible to pick. */
+  if (disabled) {
+    return (
+      <div
+        aria-disabled="true"
+        className="relative flex cursor-not-allowed select-none items-center gap-5 rounded-3xl border border-brand-gold/20 bg-white/50 p-5 text-left"
+      >
+        <div className="flex flex-1 items-center gap-5 opacity-45 blur-[1.5px] grayscale">
+          <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-brand-red/10 text-brand-red">{icon}</span>
+          <div className="flex-1">
+            <h4 className="font-wordmark text-xl uppercase tracking-[0.014em] text-brand-wine" style={{ display: 'inline-block', transform: 'scaleY(1.08)' }}>{title}</h4>
+            <p className="mt-1 font-body text-sm text-brand-wine/65">{body}</p>
+          </div>
+        </div>
+        <span className="absolute right-5 top-1/2 -translate-y-1/2 rounded-full border border-brand-wine/15 bg-white px-3 py-1.5 font-body text-[9.5px] font-bold uppercase tracking-[0.18em] text-brand-wine/70 shadow-sm">
+          Not available
+        </span>
+      </div>
+    );
+  }
   return (
     <button
       onClick={onClick}
