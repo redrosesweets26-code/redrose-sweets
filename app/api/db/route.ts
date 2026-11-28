@@ -9,7 +9,7 @@ import { HttpError, bad, deny, throttle, isObj, str, int, money, round3, clientI
 import { priceItems, checkCoupon, consumeCoupon, releaseCoupon, TAX_RATE } from '../../lib/server/pricing';
 import { applySaleForBill, applySaleForOrder, reverseSaleForBill, reverseSaleForOrder } from '../../lib/server/stock';
 import { feeForAreaName } from '../../lib/delivery/server';
-import { orderingEnabled } from '../../lib/server/ops';
+import { MODE_CLOSED_MESSAGE, loadOps, modeOpen } from '../../lib/server/ops';
 
 // Single guarded door for every database WRITE made by the browser.
 //
@@ -170,6 +170,12 @@ async function sessionsWrite(ctx: Ctx, op: Op, v: Values, match: Match) {
     // delivery as a dine-in with no table number and failed the insert.
     const mode =
       v.mode === 'standing' || v.mode === 'takeaway' || v.mode === 'delivery' ? v.mode : 'table';
+    /* A customer's order opens its session first. If that kind of order is
+       switched off, refuse the session too — otherwise a refused dine-in order
+       would still leave its table marked "in use" with nothing on it. */
+    if (!isStaff(role) && !modeOpen(await loadOps(sb), String(mode))) {
+      throw deny(MODE_CLOSED_MESSAGE[String(mode)] ?? 'Online ordering is closed right now.');
+    }
     const id = str(v.id, 60, 'id');
     if (!/^SN-[0-9]+-[0-9]+$/.test(id)) throw bad('Invalid id');
     let tableNumber: number | null = null;
@@ -283,13 +289,6 @@ async function ordersWrite(ctx: Ctx, op: Op, v: Values, match: Match) {
   // insert
   const staff = isStaff(role);
   if (!staff) throttle(`o:${ctx.ip}`, 20);
-  /* Online ordering can be switched off from the panel (Online orders → the
-     website switch). With it off the website is a menu to look at: a customer
-     cannot send an order, however they ask. Staff carry on billing and taking
-     orders at the counter, which is the point of the switch. */
-  if (!staff && !(await orderingEnabled(sb))) {
-    throw deny('Online ordering is closed right now. Please order at the counter.');
-  }
   // Who put this on the tab. It is printed on the ticket and shown as the
   // "added by" badge, so an admin's line must not be filed as the customer's.
   const claimed = v.source === 'waiter' || v.source === 'admin' ? v.source : 'customer';
@@ -297,6 +296,13 @@ async function ordersWrite(ctx: Ctx, op: Op, v: Values, match: Match) {
   if (source === 'waiter' && !isFloor(role)) throw deny('Waiter orders need a staff login');
   const mode =
     v.mode === 'standing' || v.mode === 'takeaway' || v.mode === 'delivery' ? v.mode : 'table';
+  /* Dine-in, takeaway and delivery are each switched on or off from Settings
+     in the panel. A customer cannot send an order of a kind that is off,
+     however they ask — and with all three off, nothing at all. Staff (the
+     waiter, the counter) are never stopped by these switches. */
+  if (!staff && !modeOpen(await loadOps(sb), String(mode))) {
+    throw deny(MODE_CLOSED_MESSAGE[String(mode)] ?? 'Online ordering is closed right now.');
+  }
   const id = str(v.id, 24, 'id');
   if (!/^TK-[A-Z0-9]{3,16}$/.test(id)) throw bad('Invalid id');
 

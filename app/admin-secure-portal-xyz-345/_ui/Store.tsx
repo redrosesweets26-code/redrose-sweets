@@ -212,9 +212,15 @@ interface Ctx {
   signInBiller: (name: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   /** Sign off. No password — but nothing can be billed until somebody signs on. */
   signOutBiller: () => Promise<void>;
-  /** The shop's switches (so far: is the website taking orders). */
+  /** The shop's switches: which of dine-in / takeaway / delivery customers
+   *  may order from the website. */
   ops: Ops;
   setOps: (next: Ops) => Promise<{ ok: boolean; error?: string }>;
+  /** The Settings dialog (sidebar). Billing opens it when nobody is signed in
+   *  as the biller — it is a dialog, so the bill being built stays put. */
+  settingsOpen: boolean;
+  openSettings: () => void;
+  closeSettings: () => void;
   sound: boolean;
   setSound: (v: boolean) => void;
   base: string;
@@ -859,6 +865,10 @@ export function AdminProvider({
 
   const setOps = useCallback(async (next: Ops) => saveOps(next), []);
 
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const openSettings = useCallback(() => setSettingsOpen(true), []);
+  const closeSettings = useCallback(() => setSettingsOpen(false), []);
+
   // Print target.
   //
   // The receipt now carries the shop badge (letterhead mark + the dimmed
@@ -1153,7 +1163,7 @@ export function AdminProvider({
             const received = Number(args.received ?? total);
             const cashAmount = payment === "split" ? Number(args.cashAmount ?? 0) : payment === "cash" ? total : 0;
             const cardAmount = payment === "split" ? Number(args.cardAmount ?? 0) : payment === "card" ? total : 0;
-            const upiAmount = payment === "upi" ? total : 0;
+            const upiAmount = payment === "split" ? Number(args.upiAmount ?? 0) : payment === "upi" ? total : 0;
             const change = payment === "cash" && received > total ? Math.round((received - total) * 1000) / 1000 : 0;
             const sessionId = (args.sessionId as string | undefined) ?? null;
             // Alphanumeric tail matching the API id regex (BL-… + alphanum).
@@ -1392,6 +1402,9 @@ export function AdminProvider({
         signOutBiller,
         ops,
         setOps,
+        settingsOpen,
+        openSettings,
+        closeSettings,
         sound,
         setSound,
         base,

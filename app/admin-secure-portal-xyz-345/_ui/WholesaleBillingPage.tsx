@@ -10,7 +10,8 @@ import {
 } from "../../lib/wholesaleStore";
 import { useAdmin } from "./Store";
 import PrintModal, { PrintFormats } from "./PrintModal";
-import BillerCard from "./BillerCard";
+import { BillerStrip, NoBillerModal } from "./BillerCard";
+import { useDraft } from "./draft";
 import { Receipt, billText, waLink, type PrintFormat } from "./receipt";
 import { wholesaleToBill } from "./wholesaleAdapter";
 import { rupee } from "./money";
@@ -52,7 +53,9 @@ const kuwaitDigits = (v: string) => {
 const okPhone = (p: string) => /^\d{8,15}$/.test(p);
 
 const DEFAULT_VAT = "5";
-let seq = 0;
+/* Line keys only need to be unique on screen. Starting from the clock keeps
+   them unique against lines restored from a saved draft after a reload. */
+let seq = Date.now();
 const blank = (): Line => ({ key: ++seq, productId: null, name: "", unit: "piece", priceOverride: null, qty: "1", kg: false });
 const stepOf = (unit: WholesaleUnit) => (unit === "gram" ? 50 : 1);
 const startQty = (unit: WholesaleUnit) => (unit === "gram" ? "100" : "1");
@@ -64,24 +67,29 @@ export default function WholesaleBillingPage() {
   const customers = useSyncExternalStore(subscribeToWholesaleCustomers, getWholesaleCustomersSnapshot, getWholesaleCustomersServerSnapshot);
   const prices = useSyncExternalStore(subscribeToWholesalePrices, getWholesalePricesSnapshot, getWholesalePricesServerSnapshot);
 
-  const [name, setName] = useState("");
-  const [nameTouched, setNameTouched] = useState(false);
-  const [phone, setPhone] = useState("");
-  const [lines, setLines] = useState<Line[]>(() => [blank()]);
-  const [mType, setMType] = useState<DiscType>("amount");
-  const [mVal, setMVal] = useState("");
-  const [isDelivery, setIsDelivery] = useState(false);
-  const [delivery, setDelivery] = useState("");
+  /* The bill being built is a draft that survives leaving this page (to sign
+     in as the biller, look something up, anything) — see _ui/draft.ts. */
+  const ns = "wholesale";
+  const [name, setName] = useDraft(ns, "name", "");
+  const [nameTouched, setNameTouched] = useDraft(ns, "nameTouched", false);
+  const [phone, setPhone] = useDraft(ns, "phone", "");
+  const [lines, setLines] = useDraft<Line[]>(ns, "lines", () => [blank()]);
+  const [mType, setMType] = useDraft<DiscType>(ns, "mType", "amount");
+  const [mVal, setMVal] = useDraft(ns, "mVal", "");
+  const [isDelivery, setIsDelivery] = useDraft(ns, "isDelivery", false);
+  const [delivery, setDelivery] = useDraft(ns, "delivery", "");
   // Third-party partner who takes the delivery — for Analytics only, never printed.
-  const [partner, setPartner] = useState("");
+  const [partner, setPartner] = useDraft(ns, "partner", "");
   const partners = deliveryPartners();
-  const [extra, setExtra] = useState("");
-  const [isGst, setIsGst] = useState(false);
-  const [gstPct, setGstPct] = useState(DEFAULT_VAT);
-  const [pay, setPay] = useState<WholesalePayment>("cash");
-  const [received, setReceived] = useState("");
-  const [splitCash, setSplitCash] = useState("");
-  const [splitCard, setSplitCard] = useState("");
+  const [extra, setExtra] = useDraft(ns, "extra", "");
+  const [isGst, setIsGst] = useDraft(ns, "isGst", false);
+  const [gstPct, setGstPct] = useDraft(ns, "gstPct", DEFAULT_VAT);
+  const [pay, setPay] = useDraft<WholesalePayment>(ns, "pay", "cash");
+  const [received, setReceived] = useDraft(ns, "received", "");
+  const [splitCash, setSplitCash] = useDraft(ns, "splitCash", "");
+  const [splitUpi, setSplitUpi] = useDraft(ns, "splitUpi", "");
+  const [splitCard, setSplitCard] = useDraft(ns, "splitCard", "");
+  const [noBiller, setNoBiller] = useState(false);
   const [saveOpen, setSaveOpen] = useState(false);
   const [picker, setPicker] = useState<number | null>(null); // swap one line
   const [picking, setPicking] = useState(false); // multi-add
@@ -128,7 +136,7 @@ export default function WholesaleBillingPage() {
     setLines([blank()]);
     setMType("amount"); setMVal(""); setIsDelivery(false); setDelivery(""); setPartner(""); setExtra("");
     setIsGst(false); setGstPct(DEFAULT_VAT);
-    setPay("cash"); setReceived(""); setSplitCash(""); setSplitCard("");
+    setPay("cash"); setReceived(""); setSplitCash(""); setSplitUpi(""); setSplitCard("");
   };
 
   /* ---------- totals ---------- */
@@ -167,11 +175,17 @@ export default function WholesaleBillingPage() {
   const recv = Number(received) || 0;
   const change = pay === "cash" && recv > 0 ? round3(recv - calc.total) : 0;
 
-  /* typing one half of a split fills the other with whatever is left of the total */
-  const rest = (v: string) => (v === "" ? "" : String(Math.max(0, round3(calc.total - (Number(v) || 0)))));
+  /* Split: Cash, UPI and Card — the same order as the payment buttons. Typing
+     the cash or the UPI part fills Card with whatever is left of the total. */
   const sCash = Number(splitCash) || 0;
+  const sUpi = Number(splitUpi) || 0;
   const sCard = Number(splitCard) || 0;
-  const splitOff = round3(calc.total - sCash - sCard);
+  const leftFor = (cash: number, upi: number) => {
+    const left = round3(calc.total - cash - upi);
+    return left > 0 ? String(left) : "";
+  };
+  const splitOff = round3(calc.total - sCash - sUpi - sCard);
+  const splitParts = [sCash, sUpi, sCard].filter((v) => v > 0).length;
 
   const problems: string[] = [];
   if (!items.length) problems.push("Add at least one item.");
@@ -180,25 +194,27 @@ export default function WholesaleBillingPage() {
   if (isDelivery && !partner) problems.push("Choose the delivery partner.");
   if (isGst && !(gstPct !== "" && Number(gstPct) >= 0 && Number(gstPct) <= 100)) problems.push("VAT should be a percentage between 0 and 100.");
   if (pay === "cash" && recv > 0 && recv < calc.total) problems.push("Amount received is less than the total.");
-  if (pay === "split" && (!(sCash > 0) || !(sCard > 0))) problems.push("Split payment: enter both the cash and the card amount.");
-  else if (pay === "split" && splitOff !== 0) problems.push(`Split payment: cash + card should equal ${rupee(calc.total)}.`);
+  if (pay === "split" && splitParts < 2) problems.push("Split payment: enter at least two of cash, UPI and card.");
+  else if (pay === "split" && splitOff !== 0) problems.push(`Split payment: cash + UPI + card should equal ${rupee(calc.total)}.`);
   if (phone && !okPhone(phone)) problems.push("Enter the mobile number (8 digits for Kuwait, or with country code).");
-  /* Same rule as the shop's POS: a wholesale bill says who took the money, so
-     nothing is billed until somebody has signed on as the biller. */
-  if (!biller.current) {
-    /* Also while we are still asking the server who is signed in: the bill
-       row goes up in the background, so letting Save through for that moment
-       could mean a printed receipt for a bill the server then refused. */
-    problems.push(
-      biller.loading
-        ? "Checking who is on the till…"
-        : "Pick who is billing (top right) and enter your password.",
-    );
-  }
+  /* While we are still asking the server who is signed in, hold the save: the
+     bill row goes up in the background, so letting it through for that moment
+     could mean a printed receipt for a bill the server then refused. */
+  if (biller.loading) problems.push("Checking who is on the till…");
   const ready = !problems.length && !busy;
 
+  /* Same rule as the shop's POS: a wholesale bill says who took the money, so
+     nothing is billed until somebody has signed in as the biller (Settings).
+     Trying to save says so and leaves this bill exactly as it is. */
+  const needsBiller = () => {
+    if (biller.current) return false;
+    setSaveOpen(false);
+    setNoBiller(true);
+    return true;
+  };
+
   const complete = async (via: "wa" | "print" | "none", fmt?: PrintFormat) => {
-    if (!ready) return;
+    if (!ready || needsBiller()) return;
     const w = via === "wa" ? window.open("about:blank", "_blank") : null;
     setBusy(true);
     const res = await saveWholesaleBill({
@@ -210,6 +226,7 @@ export default function WholesaleBillingPage() {
       payment: pay,
       received: recv,
       cashAmount: sCash,
+      upiAmount: sUpi,
       cardAmount: sCard,
       deliveryPartner: isDelivery ? partner : "",
       biller: biller.current ?? "",
@@ -369,9 +386,9 @@ export default function WholesaleBillingPage() {
 
         {/* ================= right: summary ================= */}
         <aside className="min-w-0 space-y-4 xl:sticky xl:top-6 xl:self-start">
-          {/* Who is on the till — the first thing on this column, same as the
-              shop's POS, so the two panels behave identically. */}
-          <BillerCard />
+          {/* Who is on the till — signed in and off in Settings, the same name
+              as the shop's POS. */}
+          <BillerStrip />
           <div className={cx(box, "space-y-4")}>
             <dl className="divide-y divide-slate-100 rounded-2xl border border-slate-100 bg-slate-50/70 px-4 text-[12px]">
               <div className="flex items-center justify-between py-3">
@@ -550,18 +567,22 @@ export default function WholesaleBillingPage() {
                 </>
               ) : pay === "split" ? (
                 <div className="space-y-2">
-                  <p className="text-[12.5px] text-slate-500">Customer pays part in cash and part by card — enter how much of each.</p>
-                  <div className="grid grid-cols-2 gap-2">
+                  <p className="text-[12.5px] text-slate-500">Customer pays with more than one method — enter how much of each. Card fills in with what is left.</p>
+                  <div className="grid grid-cols-3 gap-2">
                     <label>
                       <span className="mb-1 block text-[12px] font-bold text-slate-700">Cash (KD)</span>
-                      <input type="number" min={0} inputMode="decimal" placeholder="0.00" className="h-12 w-full rounded-xl border border-slate-300 px-3 text-[16px] font-bold outline-none focus:border-slate-400 focus:ring-4 focus:ring-slate-100" value={splitCash} onChange={(e) => (setSplitCash(e.target.value), setSplitCard(rest(e.target.value)))} />
+                      <input type="number" min={0} inputMode="decimal" placeholder="0.00" className="h-12 w-full rounded-xl border border-slate-300 px-3 text-[16px] font-bold outline-none focus:border-slate-400 focus:ring-4 focus:ring-slate-100" value={splitCash} onChange={(e) => (setSplitCash(e.target.value), setSplitCard(leftFor(Number(e.target.value) || 0, sUpi)))} />
+                    </label>
+                    <label>
+                      <span className="mb-1 block text-[12px] font-bold text-slate-700">UPI (KD)</span>
+                      <input type="number" min={0} inputMode="decimal" placeholder="0.00" className="h-12 w-full rounded-xl border border-slate-300 px-3 text-[16px] font-bold outline-none focus:border-slate-400 focus:ring-4 focus:ring-slate-100" value={splitUpi} onChange={(e) => (setSplitUpi(e.target.value), setSplitCard(leftFor(sCash, Number(e.target.value) || 0)))} />
                     </label>
                     <label>
                       <span className="mb-1 block text-[12px] font-bold text-slate-700">Card (KD)</span>
-                      <input type="number" min={0} inputMode="decimal" placeholder="0.00" className="h-12 w-full rounded-xl border border-slate-300 px-3 text-[16px] font-bold outline-none focus:border-slate-400 focus:ring-4 focus:ring-slate-100" value={splitCard} onChange={(e) => (setSplitCard(e.target.value), setSplitCash(rest(e.target.value)))} />
+                      <input type="number" min={0} inputMode="decimal" placeholder="0.00" className="h-12 w-full rounded-xl border border-slate-300 px-3 text-[16px] font-bold outline-none focus:border-slate-400 focus:ring-4 focus:ring-slate-100" value={splitCard} onChange={(e) => setSplitCard(e.target.value)} />
                     </label>
                   </div>
-                  {(sCash > 0 || sCard > 0) && (
+                  {(sCash > 0 || sUpi > 0 || sCard > 0) && (
                     <p className={cx("flex justify-between text-[13px] font-semibold", splitOff === 0 ? "text-emerald-600" : "text-red-600")}>
                       <span>{splitOff === 0 ? "Adds up to the total" : splitOff > 0 ? "Still to collect" : "Over by"}</span>
                       <span>{splitOff === 0 ? rupee(calc.total) : rupee(Math.abs(splitOff))}</span>
@@ -584,7 +605,7 @@ export default function WholesaleBillingPage() {
               >
                 <WaIcon size={20} /> Save &amp; Send on WhatsApp
               </button>
-              <Btn size="lg" kind="dark" icon="print" disabled={!ready} onClick={() => setSaveOpen(true)} className="w-full uppercase">
+              <Btn size="lg" kind="dark" icon="print" disabled={!ready} onClick={() => { if (!needsBiller()) setSaveOpen(true); }} className="w-full uppercase">
                 Public Print
               </Btn>
               <Btn size="lg" kind="red" disabled={!ready} onClick={() => complete("none")} className="w-full uppercase">
@@ -651,6 +672,7 @@ export default function WholesaleBillingPage() {
           </Btn>
         </div>
       </Modal>
+      <NoBillerModal open={noBiller} onClose={() => setNoBiller(false)} />
       <PrintModal bill={printBill} onClose={() => setPrintFor(null)} />
       <Modal
         open={!!done}

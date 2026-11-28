@@ -3,7 +3,7 @@
 import { useMemo, useState, useSyncExternalStore } from "react";
 import {
   subscribeToWholesaleBills, getWholesaleBillsSnapshot, getWholesaleBillsServerSnapshot,
-  qtyLabel, round3, lineTotal, normPhone, PAYMENT_LABEL,
+  qtyLabel, round3, lineTotal, normPhone, PAYMENT_LABEL, paymentLabel,
   type WholesaleBill,
 } from "../../lib/wholesaleStore";
 import { deliveryPartners } from "../../lib/deliveryPartners";
@@ -30,10 +30,10 @@ type ProdSort = "revenue" | "qty" | "profit" | "name";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-/** What each method actually took on a bill — a split bill feeds Cash and Card. */
+/** What each method actually took on a bill — a split bill feeds Cash, UPI and Card. */
 const cashOf = (b: WholesaleBill) => (b.payment === "cash" ? b.total : b.payment === "split" ? b.cashAmount : 0);
 const cardOf = (b: WholesaleBill) => (b.payment === "card" ? b.total : b.payment === "split" ? b.cardAmount : 0);
-const upiOf = (b: WholesaleBill) => (b.payment === "upi" ? b.total : 0);
+const upiOf = (b: WholesaleBill) => b.upiAmount;
 
 const th = "px-4 py-3 text-left text-[10.5px] font-bold uppercase tracking-[0.12em] text-slate-500";
 const td = "px-4 py-3.5 text-[13px]";
@@ -574,7 +574,7 @@ export default function WholesaleAnalyticsPage() {
                               <td className={cx(td, "whitespace-nowrap text-slate-600")}>{fmtDate(b.createdAt)}</td>
                               <td className={cx(td, "text-slate-600")}>{b.items.length}</td>
                               <td className={cx(td, "adm-num whitespace-nowrap font-bold text-slate-900")}>{rupee(b.total)}</td>
-                              <td className={cx(td, "whitespace-nowrap text-slate-600")}>{PAYMENT_LABEL[b.payment]}</td>
+                              <td className={cx(td, "whitespace-nowrap text-slate-600")}>{paymentLabel(b)}</td>
                               <td className={cx(td, "text-right")}>{actions(b)}</td>
                             </tr>
                           ))}

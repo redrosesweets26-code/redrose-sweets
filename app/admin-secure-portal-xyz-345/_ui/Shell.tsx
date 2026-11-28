@@ -57,9 +57,8 @@ const Cherry = () => (
 export default function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const router = useRouter();
-  const { s, floor, toasts, dismiss, pending, answer, printNode, lock, unlock, biller } = useAdmin();
+  const { s, floor, toasts, dismiss, pending, answer, printNode, lock, unlock, biller, openSettings } = useAdmin();
   const [menu, setMenu] = useState(false);
-  const [settings, setSettings] = useState(false);
   const [rail, setRail] = useState(false); // desktop sidebar collapsed to icons
   useEffect(() => {
     try {
@@ -221,12 +220,11 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         })}
       </nav>
       <div className="adm-side space-y-1 px-3 py-4" style={{ borderTop: "1px solid var(--line-dark)" }}>
-        {/* Settings — reachable from any page, because closing the website is
-            a decision the owner makes wherever he is standing, not something
-            to go hunting for on one particular screen. */}
+        {/* Settings — reachable from any page: who is billing, and which of
+            dine-in / takeaway / delivery the website is taking. */}
         <button
           type="button"
-          onClick={() => setSettings(true)}
+          onClick={() => (setMenu(false), openSettings())}
           title={mini ? "Settings" : undefined}
           className={cx("adm-link flex h-10 w-full items-center rounded-xl text-[13px] font-semibold", mini ? "justify-center px-0" : "gap-3 px-3")}
         >
@@ -234,13 +232,14 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           {!mini && "Settings"}
         </button>
         {/* Who is on the till, visible from any page — the shop's complaint was
-            not knowing which of the two is behind the counter. Tapping it goes
-            to Billing, where the name is switched on and off. */}
+            not knowing which of the two is behind the counter. Tapping it opens
+            Settings, where the name is signed in and off. */}
         {!biller.loading && !mini && (
-          <Link
-            href="/admin-secure-portal-xyz-345/billing"
+          <button
+            type="button"
+            onClick={() => (setMenu(false), openSettings())}
             className={cx(
-              "mb-1 flex items-center gap-2 rounded-xl px-3 py-2 text-[12px] font-bold",
+              "mb-1 flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-[12px] font-bold",
               biller.current ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-900",
             )}
           >
@@ -248,7 +247,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
             <span className="min-w-0 flex-1 truncate">
               {biller.current ? `Billing as ${biller.current}` : "No biller signed in"}
             </span>
-          </Link>
+          </button>
         )}
         <a href="/" target="_blank" rel="noopener noreferrer" title={mini ? "Guest website" : undefined} className={cx("adm-link flex h-10 items-center rounded-xl text-[13px] font-semibold", mini ? "justify-center px-0" : "gap-3 px-3")}>
           <Icon name="globe" size={17} />
@@ -390,7 +389,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           </div>
         </Modal>
 
-        <SettingsModal open={settings} onClose={() => setSettings(false)} />
+        <SettingsModal />
 
         <div id="adm-layer" />
       </div>

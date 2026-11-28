@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  qtyLabel, PAYMENT_LABEL, round3, type WholesaleBill,
+  qtyLabel, paymentLabel, round3, type WholesaleBill,
 } from "../../lib/wholesaleStore";
 import { useAdmin } from "./Store";
 import { billText, waLink } from "./receipt";
@@ -106,7 +106,7 @@ export default function WholesaleBillDetail({ bill, onClose, onPrint }: { bill: 
               <dd className="adm-num font-extrabold">{rupee(bill.total)}</dd>
             </div>
             <div className="flex justify-between text-slate-500">
-              <dt>Paid · {PAYMENT_LABEL[bill.payment]}</dt>
+              <dt>Paid · {paymentLabel(bill)}</dt>
               <dd>
                 {rupee(bill.payment === "cash" ? bill.received : bill.total)}
                 {bill.payment === "cash" && bill.received > bill.total && ` (change ${rupee(round3(bill.received - bill.total))})`}

@@ -57,7 +57,7 @@ export function wholesaleToBill(w: WholesaleBill): Bill {
     gstPercent: w.gstPercent,
     taxableAmount: taxable,
     cashAmount: cash,
-    upiAmount: w.payment === "upi" ? w.total : 0,
+    upiAmount: w.upiAmount,
     cardAmount: card,
     payment: w.payment,
     received: w.payment === "cash" ? w.received : w.total,
