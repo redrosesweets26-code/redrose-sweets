@@ -30,10 +30,10 @@ type ProdSort = "revenue" | "qty" | "profit" | "name";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-/** What each method actually took on a bill — a split bill feeds Cash, UPI and Card. */
+/** What each method actually took on a bill — a split bill feeds Cash, Knet and Card. */
 const cashOf = (b: WholesaleBill) => (b.payment === "cash" ? b.total : b.payment === "split" ? b.cashAmount : 0);
 const cardOf = (b: WholesaleBill) => (b.payment === "card" ? b.total : b.payment === "split" ? b.cardAmount : 0);
-const upiOf = (b: WholesaleBill) => b.upiAmount;
+const knetOf = (b: WholesaleBill) => b.knetAmount;
 
 const th = "px-4 py-3 text-left text-[10.5px] font-bold uppercase tracking-[0.12em] text-slate-500";
 const td = "px-4 py-3.5 text-[13px]";
@@ -87,7 +87,7 @@ function statsOf(rows: WholesaleBill[]) {
   return {
     revenue, count, units, customers, products,
     partners: [...byPartner.values()],
-    cash: sum(cashOf), card: sum(cardOf), upi: sum(upiOf),
+    cash: sum(cashOf), card: sum(cardOf), knet: sum(knetOf),
     splitN: rows.filter((b) => b.payment === "split").length,
     avg: count ? round3(revenue / count) : 0,
     discount: sum((b) => b.discount), delivery: sum((b) => b.deliveryFee), extra: sum((b) => b.extra), vat: sum((b) => b.gstAmount),
@@ -202,7 +202,7 @@ export default function WholesaleAnalyticsPage() {
           ["Payment", "Amount"],
           ["Cash", stats.cash],
           ["Card", stats.card],
-          ["UPI", stats.upi],
+          ["Knet", stats.knet],
           ["Split bills", stats.splitN],
         ],
       },
@@ -347,7 +347,7 @@ export default function WholesaleAnalyticsPage() {
               <dl className="space-y-2 text-[13px]">
                 <div className="flex justify-between"><dt className="text-slate-500">Cash</dt><dd className="font-bold text-slate-900">{rupee(stats.cash)}</dd></div>
                 <div className="flex justify-between"><dt className="text-slate-500">Card</dt><dd className="font-bold text-slate-900">{rupee(stats.card)}</dd></div>
-                <div className="flex justify-between"><dt className="text-slate-500">UPI</dt><dd className="font-bold text-slate-900">{rupee(stats.upi)}</dd></div>
+                <div className="flex justify-between"><dt className="text-slate-500">Knet</dt><dd className="font-bold text-slate-900">{rupee(stats.knet)}</dd></div>
               </dl>
             </Card>
             <Card title="Top Products by Revenue">
@@ -437,7 +437,7 @@ export default function WholesaleAnalyticsPage() {
                 <dl className="space-y-2 text-[13px]">
                   <div className="flex justify-between"><dt className="text-slate-500">Cash</dt><dd className="font-bold text-slate-900">{rupee(tstats.cash)}</dd></div>
                   <div className="flex justify-between"><dt className="text-slate-500">Card</dt><dd className="font-bold text-slate-900">{rupee(tstats.card)}</dd></div>
-                  <div className="flex justify-between"><dt className="text-slate-500">UPI</dt><dd className="font-bold text-slate-900">{rupee(tstats.upi)}</dd></div>
+                  <div className="flex justify-between"><dt className="text-slate-500">Knet</dt><dd className="font-bold text-slate-900">{rupee(tstats.knet)}</dd></div>
                 </dl>
               </Card>
               <Card title={<span className="text-[14px] uppercase tracking-[0.14em] text-slate-900">Today&apos;s top products</span>}>

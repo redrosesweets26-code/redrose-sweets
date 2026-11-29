@@ -1,0 +1,613 @@
+diff --git a/app/admin-secure-portal-xyz-345/_ui/AnalyticsPage.tsx b/app/admin-secure-portal-xyz-345/_ui/AnalyticsPage.tsx
+index 084801e..7c3d24c 100644
+--- a/app/admin-secure-portal-xyz-345/_ui/AnalyticsPage.tsx
++++ b/app/admin-secure-portal-xyz-345/_ui/AnalyticsPage.tsx
+@@ -336,7 +336,7 @@ export default function AnalyticsPage() {
+           ["Payment", "Amount"],
+           ["Cash", pay.cash],
+           ["Card", pay.card],
+-          ["UPI", pay.upi],
++          ["Knet", pay.knet],
+         ],
+       },
+       {
+@@ -600,7 +600,7 @@ export default function AnalyticsPage() {
+               <dl className="space-y-2 text-[13px]">
+                 <div className="flex justify-between"><dt className="text-slate-500">Cash</dt><dd className="font-bold text-slate-900">{rupee(pay.cash)}</dd></div>
+                 <div className="flex justify-between"><dt className="text-slate-500">Card</dt><dd className="font-bold text-slate-900">{rupee(pay.card)}</dd></div>
+-                <div className="flex justify-between"><dt className="text-slate-500">UPI</dt><dd className="font-bold text-slate-900">{rupee(pay.upi)}</dd></div>
++                <div className="flex justify-between"><dt className="text-slate-500">Knet</dt><dd className="font-bold text-slate-900">{rupee(pay.knet)}</dd></div>
+               </dl>
+             </Card>
+           </div>
+diff --git a/app/admin-secure-portal-xyz-345/_ui/BillingPage.tsx b/app/admin-secure-portal-xyz-345/_ui/BillingPage.tsx
+index fcbeae1..97dc943 100644
+--- a/app/admin-secure-portal-xyz-345/_ui/BillingPage.tsx
++++ b/app/admin-secure-portal-xyz-345/_ui/BillingPage.tsx
+@@ -104,7 +104,7 @@ export default function BillingPage({ sessionId }: { sessionId?: string }) {
+   const [pay, setPay] = useDraft<PayMethod>(ns, "pay", "cash");
+   const [received, setReceived] = useDraft(ns, "received", "");
+   const [splitCash, setSplitCash] = useDraft(ns, "splitCash", "");
+-  const [splitUpi, setSplitUpi] = useDraft(ns, "splitUpi", "");
++  const [splitKnet, setSplitKnet] = useDraft(ns, "splitKnet", "");
+   const [splitCard, setSplitCard] = useDraft(ns, "splitCard", "");
+   const [noBiller, setNoBiller] = useState(false);
+   const [saveOpen, setSaveOpen] = useState(false);
+@@ -138,7 +138,7 @@ export default function BillingPage({ sessionId }: { sessionId?: string }) {
+     setPay("cash");
+     setReceived("");
+     setSplitCash("");
+-    setSplitUpi("");
++    setSplitKnet("");
+     setSplitCard("");
+     if (!keepMode) setMode("counter");
+   };
+@@ -197,17 +197,17 @@ export default function BillingPage({ sessionId }: { sessionId?: string }) {
+   const recv = Number(received) || 0;
+   const change = pay === "cash" && recv > 0 ? recv - calc.total : 0;
+ 
+-  /* Split: Cash, UPI and Card — the same order as the payment buttons. Typing
+-     the cash or the UPI part fills Card with whatever is left of the total. */
++  /* Split: Cash, Knet and Card — the same order as the payment buttons. Typing
++     the cash or the Knet part fills Card with whatever is left of the total. */
+   const sCash = Number(splitCash) || 0;
+-  const sUpi = Number(splitUpi) || 0;
++  const sKnet = Number(splitKnet) || 0;
+   const sCard = Number(splitCard) || 0;
+-  const leftFor = (cash: number, upi: number) => {
+-    const left = Math.round((calc.total - cash - upi) * 1000) / 1000;
++  const leftFor = (cash: number, knet: number) => {
++    const left = Math.round((calc.total - cash - knet) * 1000) / 1000;
+     return left > 0 ? String(left) : "";
+   };
+-  const splitOff = Math.round((calc.total - sCash - sUpi - sCard) * 1000) / 1000;
+-  const splitParts = [sCash, sUpi, sCard].filter((v) => v > 0).length;
++  const splitOff = Math.round((calc.total - sCash - sKnet - sCard) * 1000) / 1000;
++  const splitParts = [sCash, sKnet, sCard].filter((v) => v > 0).length;
+ 
+   const problems: string[] = [];
+   if (mode === "tab" && !f) problems.push("Pick a customer with an open tab.");
+@@ -216,8 +216,8 @@ export default function BillingPage({ sessionId }: { sessionId?: string }) {
+   if (cp && calc.couponOk && !calc.couponOk.ok) problems.push(`Coupon ${cp.code}: ${calc.couponOk.reason}.`);
+   if (isGst && !(gstPct !== "" && Number(gstPct) >= 0 && Number(gstPct) <= 100)) problems.push("VAT should be a percentage between 0 and 100.");
+   if (pay === "cash" && recv > 0 && recv < calc.total) problems.push("Amount received is less than the total.");
+-  if (pay === "split" && splitParts < 2) problems.push("Split payment: enter at least two of cash, UPI and card.");
+-  else if (pay === "split" && splitOff !== 0) problems.push(`Split payment: cash + UPI + card should equal ${rupee(calc.total)}.`);
++  if (pay === "split" && splitParts < 2) problems.push("Split payment: enter at least two of cash, Knet and card.");
++  else if (pay === "split" && splitOff !== 0) problems.push(`Split payment: cash + Knet + card should equal ${rupee(calc.total)}.`);
+   if (isDelivery && mode === "counter" && !partner) problems.push("Choose the delivery partner.");
+   /* While we are still asking the server who is signed in, hold the save: the
+      bill row goes up in the background, so letting it through for that moment
+@@ -262,7 +262,7 @@ export default function BillingPage({ sessionId }: { sessionId?: string }) {
+       payment: pay,
+       received,
+       cashAmount: splitCash,
+-      upiAmount: splitUpi,
++      knetAmount: splitKnet,
+       cardAmount: splitCard,
+     });
+     setBusy(false);
+@@ -757,7 +757,7 @@ export default function BillingPage({ sessionId }: { sessionId?: string }) {
+               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                 <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-slate-500">Payment</span>
+                 <div className="adm-scroll -mx-1 flex max-w-full gap-1 overflow-x-auto rounded-xl bg-slate-100 p-1">
+-                  {(["cash", "upi", "card", "split"] as const).map((p) => (
++                  {(["cash", "knet", "card", "split"] as const).map((p) => (
+                     <button key={p} type="button" onClick={() => setPay(p)} className={cx("h-8 shrink-0 rounded-lg px-2.5 text-[12px] font-bold uppercase transition", pay === p ? "bg-white text-slate-900 shadow" : "text-slate-500")}>
+                       {p}
+                     </button>
+@@ -781,18 +781,18 @@ export default function BillingPage({ sessionId }: { sessionId?: string }) {
+                   <div className="grid grid-cols-3 gap-2">
+                     <label>
+                       <span className="mb-1 block text-[12px] font-bold text-slate-700">Cash (KD)</span>
+-                      <input type="number" min={0} inputMode="decimal" placeholder="0.00" className="h-12 w-full rounded-xl border border-slate-300 px-3 text-[16px] font-bold outline-none focus:border-slate-400 focus:ring-4 focus:ring-slate-100" value={splitCash} onChange={(e) => (setSplitCash(e.target.value), setSplitCard(leftFor(Number(e.target.value) || 0, sUpi)))} />
++                      <input type="number" min={0} inputMode="decimal" placeholder="0.00" className="h-12 w-full rounded-xl border border-slate-300 px-3 text-[16px] font-bold outline-none focus:border-slate-400 focus:ring-4 focus:ring-slate-100" value={splitCash} onChange={(e) => (setSplitCash(e.target.value), setSplitCard(leftFor(Number(e.target.value) || 0, sKnet)))} />
+                     </label>
+                     <label>
+-                      <span className="mb-1 block text-[12px] font-bold text-slate-700">UPI (KD)</span>
+-                      <input type="number" min={0} inputMode="decimal" placeholder="0.00" className="h-12 w-full rounded-xl border border-slate-300 px-3 text-[16px] font-bold outline-none focus:border-slate-400 focus:ring-4 focus:ring-slate-100" value={splitUpi} onChange={(e) => (setSplitUpi(e.target.value), setSplitCard(leftFor(sCash, Number(e.target.value) || 0)))} />
++                      <span className="mb-1 block text-[12px] font-bold text-slate-700">Knet (KD)</span>
++                      <input type="number" min={0} inputMode="decimal" placeholder="0.00" className="h-12 w-full rounded-xl border border-slate-300 px-3 text-[16px] font-bold outline-none focus:border-slate-400 focus:ring-4 focus:ring-slate-100" value={splitKnet} onChange={(e) => (setSplitKnet(e.target.value), setSplitCard(leftFor(sCash, Number(e.target.value) || 0)))} />
+                     </label>
+                     <label>
+                       <span className="mb-1 block text-[12px] font-bold text-slate-700">Card (KD)</span>
+                       <input type="number" min={0} inputMode="decimal" placeholder="0.00" className="h-12 w-full rounded-xl border border-slate-300 px-3 text-[16px] font-bold outline-none focus:border-slate-400 focus:ring-4 focus:ring-slate-100" value={splitCard} onChange={(e) => setSplitCard(e.target.value)} />
+                     </label>
+                   </div>
+-                  {(sCash > 0 || sUpi > 0 || sCard > 0) && (
++                  {(sCash > 0 || sKnet > 0 || sCard > 0) && (
+                     <p className={cx("flex justify-between text-[13px] font-semibold", splitOff === 0 ? "text-emerald-600" : "text-red-600")}>
+                       <span>{splitOff === 0 ? "Adds up to the total" : splitOff > 0 ? "Still to collect" : "Over by"}</span>
+                       <span>{splitOff === 0 ? rupee(calc.total) : rupee(Math.abs(splitOff))}</span>
+@@ -800,7 +800,7 @@ export default function BillingPage({ sessionId }: { sessionId?: string }) {
+                   )}
+                 </div>
+               ) : (
+-                <p className="text-[12.5px] text-slate-500">Collect {rupee(calc.total)} by {pay === "upi" ? "UPI" : "card"}, then complete the bill.</p>
++                <p className="text-[12.5px] text-slate-500">Collect {rupee(calc.total)} by {pay === "knet" ? "Knet" : "card"}, then complete the bill.</p>
+               )}
+             </div>
+ 
+diff --git a/app/admin-secure-portal-xyz-345/_ui/OrdersPage.tsx b/app/admin-secure-portal-xyz-345/_ui/OrdersPage.tsx
+index 8fd9b01..443341d 100644
+--- a/app/admin-secure-portal-xyz-345/_ui/OrdersPage.tsx
++++ b/app/admin-secure-portal-xyz-345/_ui/OrdersPage.tsx
+@@ -92,8 +92,8 @@ export default function OrdersPage() {
+ 
+   /* The bills on screen as an Excel workbook with real columns. */
+   const exportRows = (): (string | number)[][] => [
+-    ["Invoice", "Billed by", "Channel", "Customer", "Mobile", "Items", "Subtotal", "Coupon", "Coupon discount", "Manual discount", "Delivery", "Extra", "Bill type", "VAT %", "Taxable amount", "VAT amount", "Total", "Payment", "Cash", "UPI", "Card", "Status", "Date", "Time"],
+-    ...bills.map((b) => [b.invoiceNo, b.biller || "", CHANNEL_LABEL[channelOf(b)], b.customerName, b.customerPhone, b.itemCount, b.subtotal, b.couponCode ?? "", b.couponDiscount, b.manualDiscount, b.deliveryFee, b.extra, b.isGst ? "VAT" : "No VAT", b.gstPercent, b.taxableAmount, b.gstAmount, b.total, b.payment, b.cashAmount, b.upiAmount, b.cardAmount, b.status, fmtDate(b.createdAt), fmtTime(b.createdAt)]),
++    ["Invoice", "Billed by", "Channel", "Customer", "Mobile", "Items", "Subtotal", "Coupon", "Coupon discount", "Manual discount", "Delivery", "Extra", "Bill type", "VAT %", "Taxable amount", "VAT amount", "Total", "Payment", "Cash", "Knet", "Card", "Status", "Date", "Time"],
++    ...bills.map((b) => [b.invoiceNo, b.biller || "", CHANNEL_LABEL[channelOf(b)], b.customerName, b.customerPhone, b.itemCount, b.subtotal, b.couponCode ?? "", b.couponDiscount, b.manualDiscount, b.deliveryFee, b.extra, b.isGst ? "VAT" : "No VAT", b.gstPercent, b.taxableAmount, b.gstAmount, b.total, b.payment, b.cashAmount, b.knetAmount, b.cardAmount, b.status, fmtDate(b.createdAt), fmtTime(b.createdAt)]),
+   ];
+   const stamp = () => new Date().toISOString().slice(0, 10);
+   const exportExcel = () => downloadExcel(`bills-${stamp()}.xlsx`, [{ name: "Bills", rows: exportRows() }]);
+diff --git a/app/admin-secure-portal-xyz-345/_ui/Store.tsx b/app/admin-secure-portal-xyz-345/_ui/Store.tsx
+index 747a8eb..fd82b5b 100644
+--- a/app/admin-secure-portal-xyz-345/_ui/Store.tsx
++++ b/app/admin-secure-portal-xyz-345/_ui/Store.tsx
+@@ -418,7 +418,7 @@ function toBill(b: RrBill, bySession: Map<string, RrOrder[]>, sessions: Map<stri
+   const rebuilt = fromSessionOrders(b.sessionId, bySession, sessions);
+   const mode = billMode(b, bySession, sessions);
+   const payment: Bill["payment"] =
+-    b.paidMethod === "cash" || b.paidMethod === "upi" || b.paidMethod === "card" || b.paidMethod === "split"
++    b.paidMethod === "cash" || b.paidMethod === "knet" || b.paidMethod === "card" || b.paidMethod === "split"
+       ? b.paidMethod
+       : (p?.payment ?? "cash");
+   const invoiceNo = resolveInvoiceNo({ invoiceNo: b.invoiceNo || p?.invoiceNo, sessionId: b.sessionId, id: b.id, createdAt: b.createdAt });
+@@ -454,7 +454,7 @@ function toBill(b: RrBill, bySession: Map<string, RrOrder[]>, sessions: Map<stri
+       gstPercent: p.gstPercent ?? 0,
+       taxableAmount: p.taxableAmount ?? 0,
+       cashAmount: p.cashAmount ?? 0,
+-      upiAmount: p.upiAmount ?? 0,
++      knetAmount: p.knetAmount ?? 0,
+       cardAmount: p.cardAmount ?? 0,
+       payment,
+       received: p.received ?? (b.total ?? 0),
+@@ -498,7 +498,7 @@ function toBill(b: RrBill, bySession: Map<string, RrOrder[]>, sessions: Map<stri
+     gstPercent: 0,
+     taxableAmount: 0,
+     cashAmount: payment === "cash" ? (b.total ?? 0) : 0,
+-    upiAmount: payment === "upi" ? (b.total ?? 0) : 0,
++    knetAmount: payment === "knet" ? (b.total ?? 0) : 0,
+     cardAmount: payment === "card" ? (b.total ?? 0) : 0,
+     payment,
+     received: b.total ?? 0,
+@@ -1163,7 +1163,7 @@ export function AdminProvider({
+             const received = Number(args.received ?? total);
+             const cashAmount = payment === "split" ? Number(args.cashAmount ?? 0) : payment === "cash" ? total : 0;
+             const cardAmount = payment === "split" ? Number(args.cardAmount ?? 0) : payment === "card" ? total : 0;
+-            const upiAmount = payment === "split" ? Number(args.upiAmount ?? 0) : payment === "upi" ? total : 0;
++            const knetAmount = payment === "split" ? Number(args.knetAmount ?? 0) : payment === "knet" ? total : 0;
+             const change = payment === "cash" && received > total ? Math.round((received - total) * 1000) / 1000 : 0;
+             const sessionId = (args.sessionId as string | undefined) ?? null;
+             // Alphanumeric tail matching the API id regex (BL-… + alphanum).
+@@ -1211,7 +1211,7 @@ export function AdminProvider({
+               gstPercent,
+               taxableAmount: taxable,
+               cashAmount,
+-              upiAmount,
++              knetAmount,
+               cardAmount,
+               payment,
+               received,
+diff --git a/app/admin-secure-portal-xyz-345/_ui/WholesaleAnalyticsPage.tsx b/app/admin-secure-portal-xyz-345/_ui/WholesaleAnalyticsPage.tsx
+index 46bf63e..0b337bd 100644
+--- a/app/admin-secure-portal-xyz-345/_ui/WholesaleAnalyticsPage.tsx
++++ b/app/admin-secure-portal-xyz-345/_ui/WholesaleAnalyticsPage.tsx
+@@ -30,10 +30,10 @@ type ProdSort = "revenue" | "qty" | "profit" | "name";
+ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+ const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+ 
+-/** What each method actually took on a bill — a split bill feeds Cash, UPI and Card. */
++/** What each method actually took on a bill — a split bill feeds Cash, Knet and Card. */
+ const cashOf = (b: WholesaleBill) => (b.payment === "cash" ? b.total : b.payment === "split" ? b.cashAmount : 0);
+ const cardOf = (b: WholesaleBill) => (b.payment === "card" ? b.total : b.payment === "split" ? b.cardAmount : 0);
+-const upiOf = (b: WholesaleBill) => b.upiAmount;
++const knetOf = (b: WholesaleBill) => b.knetAmount;
+ 
+ const th = "px-4 py-3 text-left text-[10.5px] font-bold uppercase tracking-[0.12em] text-slate-500";
+ const td = "px-4 py-3.5 text-[13px]";
+@@ -87,7 +87,7 @@ function statsOf(rows: WholesaleBill[]) {
+   return {
+     revenue, count, units, customers, products,
+     partners: [...byPartner.values()],
+-    cash: sum(cashOf), card: sum(cardOf), upi: sum(upiOf),
++    cash: sum(cashOf), card: sum(cardOf), knet: sum(knetOf),
+     splitN: rows.filter((b) => b.payment === "split").length,
+     avg: count ? round3(revenue / count) : 0,
+     discount: sum((b) => b.discount), delivery: sum((b) => b.deliveryFee), extra: sum((b) => b.extra), vat: sum((b) => b.gstAmount),
+@@ -202,7 +202,7 @@ export default function WholesaleAnalyticsPage() {
+           ["Payment", "Amount"],
+           ["Cash", stats.cash],
+           ["Card", stats.card],
+-          ["UPI", stats.upi],
++          ["Knet", stats.knet],
+           ["Split bills", stats.splitN],
+         ],
+       },
+@@ -347,7 +347,7 @@ export default function WholesaleAnalyticsPage() {
+               <dl className="space-y-2 text-[13px]">
+                 <div className="flex justify-between"><dt className="text-slate-500">Cash</dt><dd className="font-bold text-slate-900">{rupee(stats.cash)}</dd></div>
+                 <div className="flex justify-between"><dt className="text-slate-500">Card</dt><dd className="font-bold text-slate-900">{rupee(stats.card)}</dd></div>
+-                <div className="flex justify-between"><dt className="text-slate-500">UPI</dt><dd className="font-bold text-slate-900">{rupee(stats.upi)}</dd></div>
++                <div className="flex justify-between"><dt className="text-slate-500">Knet</dt><dd className="font-bold text-slate-900">{rupee(stats.knet)}</dd></div>
+               </dl>
+             </Card>
+             <Card title="Top Products by Revenue">
+@@ -437,7 +437,7 @@ export default function WholesaleAnalyticsPage() {
+                 <dl className="space-y-2 text-[13px]">
+                   <div className="flex justify-between"><dt className="text-slate-500">Cash</dt><dd className="font-bold text-slate-900">{rupee(tstats.cash)}</dd></div>
+                   <div className="flex justify-between"><dt className="text-slate-500">Card</dt><dd className="font-bold text-slate-900">{rupee(tstats.card)}</dd></div>
+-                  <div className="flex justify-between"><dt className="text-slate-500">UPI</dt><dd className="font-bold text-slate-900">{rupee(tstats.upi)}</dd></div>
++                  <div className="flex justify-between"><dt className="text-slate-500">Knet</dt><dd className="font-bold text-slate-900">{rupee(tstats.knet)}</dd></div>
+                 </dl>
+               </Card>
+               <Card title={<span className="text-[14px] uppercase tracking-[0.14em] text-slate-900">Today&apos;s top products</span>}>
+diff --git a/app/admin-secure-portal-xyz-345/_ui/WholesaleBillingPage.tsx b/app/admin-secure-portal-xyz-345/_ui/WholesaleBillingPage.tsx
+index b322eaa..6b4687a 100644
+--- a/app/admin-secure-portal-xyz-345/_ui/WholesaleBillingPage.tsx
++++ b/app/admin-secure-portal-xyz-345/_ui/WholesaleBillingPage.tsx
+@@ -87,7 +87,7 @@ export default function WholesaleBillingPage() {
+   const [pay, setPay] = useDraft<WholesalePayment>(ns, "pay", "cash");
+   const [received, setReceived] = useDraft(ns, "received", "");
+   const [splitCash, setSplitCash] = useDraft(ns, "splitCash", "");
+-  const [splitUpi, setSplitUpi] = useDraft(ns, "splitUpi", "");
++  const [splitKnet, setSplitKnet] = useDraft(ns, "splitKnet", "");
+   const [splitCard, setSplitCard] = useDraft(ns, "splitCard", "");
+   const [noBiller, setNoBiller] = useState(false);
+   const [saveOpen, setSaveOpen] = useState(false);
+@@ -136,7 +136,7 @@ export default function WholesaleBillingPage() {
+     setLines([blank()]);
+     setMType("amount"); setMVal(""); setIsDelivery(false); setDelivery(""); setPartner(""); setExtra("");
+     setIsGst(false); setGstPct(DEFAULT_VAT);
+-    setPay("cash"); setReceived(""); setSplitCash(""); setSplitUpi(""); setSplitCard("");
++    setPay("cash"); setReceived(""); setSplitCash(""); setSplitKnet(""); setSplitCard("");
+   };
+ 
+   /* ---------- totals ---------- */
+@@ -175,17 +175,17 @@ export default function WholesaleBillingPage() {
+   const recv = Number(received) || 0;
+   const change = pay === "cash" && recv > 0 ? round3(recv - calc.total) : 0;
+ 
+-  /* Split: Cash, UPI and Card — the same order as the payment buttons. Typing
+-     the cash or the UPI part fills Card with whatever is left of the total. */
++  /* Split: Cash, Knet and Card — the same order as the payment buttons. Typing
++     the cash or the Knet part fills Card with whatever is left of the total. */
+   const sCash = Number(splitCash) || 0;
+-  const sUpi = Number(splitUpi) || 0;
++  const sKnet = Number(splitKnet) || 0;
+   const sCard = Number(splitCard) || 0;
+-  const leftFor = (cash: number, upi: number) => {
+-    const left = round3(calc.total - cash - upi);
++  const leftFor = (cash: number, knet: number) => {
++    const left = round3(calc.total - cash - knet);
+     return left > 0 ? String(left) : "";
+   };
+-  const splitOff = round3(calc.total - sCash - sUpi - sCard);
+-  const splitParts = [sCash, sUpi, sCard].filter((v) => v > 0).length;
++  const splitOff = round3(calc.total - sCash - sKnet - sCard);
++  const splitParts = [sCash, sKnet, sCard].filter((v) => v > 0).length;
+ 
+   const problems: string[] = [];
+   if (!items.length) problems.push("Add at least one item.");
+@@ -194,8 +194,8 @@ export default function WholesaleBillingPage() {
+   if (isDelivery && !partner) problems.push("Choose the delivery partner.");
+   if (isGst && !(gstPct !== "" && Number(gstPct) >= 0 && Number(gstPct) <= 100)) problems.push("VAT should be a percentage between 0 and 100.");
+   if (pay === "cash" && recv > 0 && recv < calc.total) problems.push("Amount received is less than the total.");
+-  if (pay === "split" && splitParts < 2) problems.push("Split payment: enter at least two of cash, UPI and card.");
+-  else if (pay === "split" && splitOff !== 0) problems.push(`Split payment: cash + UPI + card should equal ${rupee(calc.total)}.`);
++  if (pay === "split" && splitParts < 2) problems.push("Split payment: enter at least two of cash, Knet and card.");
++  else if (pay === "split" && splitOff !== 0) problems.push(`Split payment: cash + Knet + card should equal ${rupee(calc.total)}.`);
+   if (phone && !okPhone(phone)) problems.push("Enter the mobile number (8 digits for Kuwait, or with country code).");
+   /* While we are still asking the server who is signed in, hold the save: the
+      bill row goes up in the background, so letting it through for that moment
+@@ -226,7 +226,7 @@ export default function WholesaleBillingPage() {
+       payment: pay,
+       received: recv,
+       cashAmount: sCash,
+-      upiAmount: sUpi,
++      knetAmount: sKnet,
+       cardAmount: sCard,
+       deliveryPartner: isDelivery ? partner : "",
+       biller: biller.current ?? "",
+@@ -547,7 +547,7 @@ export default function WholesaleBillingPage() {
+               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                 <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-slate-500">Payment</span>
+                 <div className="grid w-full grid-cols-4 gap-1 rounded-xl bg-slate-100 p-1">
+-                  {(["cash", "upi", "card", "split"] as const).map((p) => (
++                  {(["cash", "knet", "card", "split"] as const).map((p) => (
+                     <button key={p} type="button" onClick={() => setPay(p)} className={cx("h-8 rounded-lg px-1 text-[12px] font-bold uppercase transition", pay === p ? "bg-white text-slate-900 shadow" : "text-slate-500")}>
+                       {p}
+                     </button>
+@@ -571,18 +571,18 @@ export default function WholesaleBillingPage() {
+                   <div className="grid grid-cols-3 gap-2">
+                     <label>
+                       <span className="mb-1 block text-[12px] font-bold text-slate-700">Cash (KD)</span>
+-                      <input type="number" min={0} inputMode="decimal" placeholder="0.00" className="h-12 w-full rounded-xl border border-slate-300 px-3 text-[16px] font-bold outline-none focus:border-slate-400 focus:ring-4 focus:ring-slate-100" value={splitCash} onChange={(e) => (setSplitCash(e.target.value), setSplitCard(leftFor(Number(e.target.value) || 0, sUpi)))} />
++                      <input type="number" min={0} inputMode="decimal" placeholder="0.00" className="h-12 w-full rounded-xl border border-slate-300 px-3 text-[16px] font-bold outline-none focus:border-slate-400 focus:ring-4 focus:ring-slate-100" value={splitCash} onChange={(e) => (setSplitCash(e.target.value), setSplitCard(leftFor(Number(e.target.value) || 0, sKnet)))} />
+                     </label>
+                     <label>
+-                      <span className="mb-1 block text-[12px] font-bold text-slate-700">UPI (KD)</span>
+-                      <input type="number" min={0} inputMode="decimal" placeholder="0.00" className="h-12 w-full rounded-xl border border-slate-300 px-3 text-[16px] font-bold outline-none focus:border-slate-400 focus:ring-4 focus:ring-slate-100" value={splitUpi} onChange={(e) => (setSplitUpi(e.target.value), setSplitCard(leftFor(sCash, Number(e.target.value) || 0)))} />
++                      <span className="mb-1 block text-[12px] font-bold text-slate-700">Knet (KD)</span>
++                      <input type="number" min={0} inputMode="decimal" placeholder="0.00" className="h-12 w-full rounded-xl border border-slate-300 px-3 text-[16px] font-bold outline-none focus:border-slate-400 focus:ring-4 focus:ring-slate-100" value={splitKnet} onChange={(e) => (setSplitKnet(e.target.value), setSplitCard(leftFor(sCash, Number(e.target.value) || 0)))} />
+                     </label>
+                     <label>
+                       <span className="mb-1 block text-[12px] font-bold text-slate-700">Card (KD)</span>
+                       <input type="number" min={0} inputMode="decimal" placeholder="0.00" className="h-12 w-full rounded-xl border border-slate-300 px-3 text-[16px] font-bold outline-none focus:border-slate-400 focus:ring-4 focus:ring-slate-100" value={splitCard} onChange={(e) => setSplitCard(e.target.value)} />
+                     </label>
+                   </div>
+-                  {(sCash > 0 || sUpi > 0 || sCard > 0) && (
++                  {(sCash > 0 || sKnet > 0 || sCard > 0) && (
+                     <p className={cx("flex justify-between text-[13px] font-semibold", splitOff === 0 ? "text-emerald-600" : "text-red-600")}>
+                       <span>{splitOff === 0 ? "Adds up to the total" : splitOff > 0 ? "Still to collect" : "Over by"}</span>
+                       <span>{splitOff === 0 ? rupee(calc.total) : rupee(Math.abs(splitOff))}</span>
+@@ -590,7 +590,7 @@ export default function WholesaleBillingPage() {
+                   )}
+                 </div>
+               ) : (
+-                <p className="text-[12.5px] text-slate-500">Collect {rupee(calc.total)} by {pay === "upi" ? "UPI" : "card"}, then complete the bill.</p>
++                <p className="text-[12.5px] text-slate-500">Collect {rupee(calc.total)} by {pay === "knet" ? "Knet" : "card"}, then complete the bill.</p>
+               )}
+             </div>
+ 
+diff --git a/app/admin-secure-portal-xyz-345/_ui/WholesaleOrdersPage.tsx b/app/admin-secure-portal-xyz-345/_ui/WholesaleOrdersPage.tsx
+index a4ec1c5..eca83e6 100644
+--- a/app/admin-secure-portal-xyz-345/_ui/WholesaleOrdersPage.tsx
++++ b/app/admin-secure-portal-xyz-345/_ui/WholesaleOrdersPage.tsx
+@@ -101,8 +101,8 @@ export default function WholesaleOrdersPage() {
+       {
+         name: "Wholesale bills",
+         rows: [
+-          ["Invoice", "Billed by", "Customer", "Mobile", "Items", "Subtotal", "Discount", "Delivery", "Delivery partner", "Extra", "VAT %", "VAT amount", "Total", "Payment", "Cash", "UPI", "Card", "Date", "Time"],
+-          ...bills.map((b) => [b.id, b.biller, b.customerName, b.customerPhone, b.items.length, b.subtotal, b.discount, b.deliveryFee, b.deliveryPartner, b.extra, b.gstPercent, b.gstAmount, b.total, PAYMENT_LABEL[b.payment], b.payment === "cash" ? b.total : b.cashAmount, b.upiAmount, b.payment === "card" ? b.total : b.cardAmount, fmtDate(b.createdAt), fmtTime(b.createdAt)]),
++          ["Invoice", "Billed by", "Customer", "Mobile", "Items", "Subtotal", "Discount", "Delivery", "Delivery partner", "Extra", "VAT %", "VAT amount", "Total", "Payment", "Cash", "Knet", "Card", "Date", "Time"],
++          ...bills.map((b) => [b.id, b.biller, b.customerName, b.customerPhone, b.items.length, b.subtotal, b.discount, b.deliveryFee, b.deliveryPartner, b.extra, b.gstPercent, b.gstAmount, b.total, PAYMENT_LABEL[b.payment], b.payment === "cash" ? b.total : b.cashAmount, b.knetAmount, b.payment === "card" ? b.total : b.cardAmount, fmtDate(b.createdAt), fmtTime(b.createdAt)]),
+           [],
+           ["Total", "", "", "", "", round3(bills.reduce((a, b) => a + b.subtotal, 0)), round3(bills.reduce((a, b) => a + b.discount, 0)), round3(bills.reduce((a, b) => a + b.deliveryFee, 0)), "", round3(bills.reduce((a, b) => a + b.extra, 0)), "", round3(bills.reduce((a, b) => a + b.gstAmount, 0)), round3(bills.reduce((a, b) => a + b.total, 0))],
+         ],
+@@ -141,7 +141,7 @@ export default function WholesaleOrdersPage() {
+               [
+                 ["all", "All bills"],
+                 ["cash", "Cash"],
+-                ["upi", "UPI"],
++                ["knet", "Knet"],
+                 ["card", "Card"],
+                 ["split", "Split"],
+               ] as const
+diff --git a/app/admin-secure-portal-xyz-345/_ui/analytics.ts b/app/admin-secure-portal-xyz-345/_ui/analytics.ts
+index 294c45e..f25bb29 100644
+--- a/app/admin-secure-portal-xyz-345/_ui/analytics.ts
++++ b/app/admin-secure-portal-xyz-345/_ui/analytics.ts
+@@ -203,14 +203,14 @@ export function gstReport(bills: Bill[]) {
+ 
+ /** Money taken per method. A split bill adds its cash part to Cash and its card part to Card. */
+ export function paymentStats(bills: Bill[]) {
+-  let cash = 0, upi = 0, card = 0, splitN = 0;
++  let cash = 0, knet = 0, card = 0, splitN = 0;
+   for (const b of bills) {
+     cash += b.cashAmount;
+-    upi += b.upiAmount;
++    knet += b.knetAmount;
+     card += b.cardAmount;
+     if (b.payment === "split") splitN++;
+   }
+-  return { cash, upi, card, splitN };
++  return { cash, knet, card, splitN };
+ }
+ 
+ /** Counter deliveries handed to a third-party partner. One row per configured
+diff --git a/app/admin-secure-portal-xyz-345/_ui/receipt.tsx b/app/admin-secure-portal-xyz-345/_ui/receipt.tsx
+index af36432..691f37c 100644
+--- a/app/admin-secure-portal-xyz-345/_ui/receipt.tsx
++++ b/app/admin-secure-portal-xyz-345/_ui/receipt.tsx
+@@ -6,14 +6,14 @@ import { publicLink } from "../../lib/publicUrl";
+ import { shopIdentity } from "../../lib/shop";
+ import { WA } from "../../lib/waLink";
+ 
+-const PAY = { cash: "Cash", upi: "UPI", card: "Card", split: "Split", none: "—" } as const;
++const PAY = { cash: "Cash", knet: "Knet", card: "Card", split: "Split", none: "—" } as const;
+ 
+ /** The parts of a split payment that actually took money, in the till's own
+- *  order: Cash, UPI, Card. */
++ *  order: Cash, Knet, Card. */
+ const splitParts = (b: Bill) =>
+-  ([["Cash", b.cashAmount], ["UPI", b.upiAmount], ["Card", b.cardAmount]] as const).filter(([, v]) => (v || 0) > 0);
++  ([["Cash", b.cashAmount], ["Knet", b.knetAmount], ["Card", b.cardAmount]] as const).filter(([, v]) => (v || 0) > 0);
+ 
+-/** "Cash + UPI" for a split, the plain method otherwise. */
++/** "Cash + Knet" for a split, the plain method otherwise. */
+ export const payLabel = (b: Bill) =>
+   b.payment === "split" ? splitParts(b).map(([t]) => t).join(" + ") || PAY.split : PAY[b.payment];
+ 
+diff --git a/app/admin-secure-portal-xyz-345/_ui/types.ts b/app/admin-secure-portal-xyz-345/_ui/types.ts
+index 8d3ba84..94a2f1d 100644
+--- a/app/admin-secure-portal-xyz-345/_ui/types.ts
++++ b/app/admin-secure-portal-xyz-345/_ui/types.ts
+@@ -22,7 +22,7 @@ export type OrderSource = "customer" | "waiter" | "admin" | "counter";
+ export type BillSource = "tab" | "counter";
+ export type DiscountType = "percent" | "amount" | "none";
+ export type CouponSource = "customer" | "admin" | "guest";
+-export type PayMethod = "cash" | "upi" | "card" | "split" | "none";
++export type PayMethod = "cash" | "knet" | "card" | "split" | "none";
+ 
+ export interface Product {
+   id: string;
+@@ -104,7 +104,7 @@ export interface Order {
+ }
+ 
+ export type BillStatus = "completed" | "void";
+-export type Payment = "cash" | "upi" | "card" | "split" | "none";
++export type Payment = "cash" | "knet" | "card" | "split" | "none";
+ 
+ export interface Bill {
+   id: string;
+@@ -144,7 +144,7 @@ export interface Bill {
+   gstPercent: number;
+   taxableAmount: number;
+   cashAmount: number;
+-  upiAmount: number;
++  knetAmount: number;
+   cardAmount: number;
+   payment: PayMethod;
+   received: number;
+diff --git a/app/admin-secure-portal-xyz-345/_ui/wholesaleAdapter.ts b/app/admin-secure-portal-xyz-345/_ui/wholesaleAdapter.ts
+index d9e1470..e1bc1e4 100644
+--- a/app/admin-secure-portal-xyz-345/_ui/wholesaleAdapter.ts
++++ b/app/admin-secure-portal-xyz-345/_ui/wholesaleAdapter.ts
+@@ -57,7 +57,7 @@ export function wholesaleToBill(w: WholesaleBill): Bill {
+     gstPercent: w.gstPercent,
+     taxableAmount: taxable,
+     cashAmount: cash,
+-    upiAmount: w.upiAmount,
++    knetAmount: w.knetAmount,
+     cardAmount: card,
+     payment: w.payment,
+     received: w.payment === "cash" ? w.received : w.total,
+diff --git a/app/invoice/[id]/InvoiceView.tsx b/app/invoice/[id]/InvoiceView.tsx
+index 2f5248a..164f08d 100644
+--- a/app/invoice/[id]/InvoiceView.tsx
++++ b/app/invoice/[id]/InvoiceView.tsx
+@@ -75,7 +75,7 @@ function rehydrate(b: RrBill, orders: Order[] = []): Bill {
+   const p = (b.payload ?? null) as Partial<Bill> | null;
+   const rebuilt = fromSessionOrders(b.sessionId, orders);
+   const payment: Bill["payment"] =
+-    b.paidMethod === "cash" || b.paidMethod === "upi" || b.paidMethod === "card" || b.paidMethod === "split"
++    b.paidMethod === "cash" || b.paidMethod === "knet" || b.paidMethod === "card" || b.paidMethod === "split"
+       ? b.paidMethod
+       : (p?.payment ?? "cash");
+   const invoiceNo = resolveInvoiceNo({ invoiceNo: b.invoiceNo || p?.invoiceNo, sessionId: b.sessionId, id: b.id, createdAt: b.createdAt });
+@@ -110,7 +110,7 @@ function rehydrate(b: RrBill, orders: Order[] = []): Bill {
+       gstPercent: p.gstPercent ?? 0,
+       taxableAmount: p.taxableAmount ?? 0,
+       cashAmount: p.cashAmount ?? 0,
+-      upiAmount: p.upiAmount ?? 0,
++      knetAmount: p.knetAmount ?? 0,
+       cardAmount: p.cardAmount ?? 0,
+       payment,
+       received: p.received ?? (b.total ?? 0),
+@@ -149,7 +149,7 @@ function rehydrate(b: RrBill, orders: Order[] = []): Bill {
+     gstPercent: 0,
+     taxableAmount: 0,
+     cashAmount: payment === "cash" ? (b.total ?? 0) : 0,
+-    upiAmount: payment === "upi" ? (b.total ?? 0) : 0,
++    knetAmount: payment === "knet" ? (b.total ?? 0) : 0,
+     cardAmount: payment === "card" ? (b.total ?? 0) : 0,
+     payment,
+     received: b.total ?? 0,
+diff --git a/app/lib/orderStore.ts b/app/lib/orderStore.ts
+index 9724128..908b8e7 100644
+--- a/app/lib/orderStore.ts
++++ b/app/lib/orderStore.ts
+@@ -397,7 +397,7 @@ export function addOrder(input: {
+   sessionId?: string;
+   /** Admin POS: the sale is paid on the spot, so bill and close it as soon as it is saved. */
+   billImmediately?: boolean;
+-  /** Payment method recorded on the bill when billImmediately (e.g. 'cash' | 'card' | 'upi'). */
++  /** Payment method recorded on the bill when billImmediately (e.g. 'cash' | 'card' | 'knet'). */
+   paidMethod?: string;
+   customer?: CustomerInfo;
+   deliveryAddress?: DeliveryAddress;
+diff --git a/app/lib/wholesaleStore.ts b/app/lib/wholesaleStore.ts
+index e012776..9b15c9c 100644
+--- a/app/lib/wholesaleStore.ts
++++ b/app/lib/wholesaleStore.ts
+@@ -17,16 +17,16 @@ import { write } from "./dbWrite";
+ /* ------------------------------------------------------------------ types */
+ 
+ export type WholesaleUnit = "piece" | "gram";
+-export type WholesalePayment = "cash" | "upi" | "card" | "split";
++export type WholesalePayment = "cash" | "knet" | "card" | "split";
+ 
+-export const PAYMENT_LABEL: Record<WholesalePayment, string> = { cash: "Cash", upi: "UPI", card: "Card", split: "Split" };
+-export const PAYMENTS: WholesalePayment[] = ["cash", "upi", "card", "split"];
++export const PAYMENT_LABEL: Record<WholesalePayment, string> = { cash: "Cash", knet: "Knet", card: "Card", split: "Split" };
++export const PAYMENTS: WholesalePayment[] = ["cash", "knet", "card", "split"];
+ 
+-/** "Cash + UPI" for a split bill (only the parts that took money, in the
+- *  till's order Cash, UPI, Card); the plain method otherwise. */
+-export function paymentLabel(b: Pick<WholesaleBill, "payment" | "cashAmount" | "upiAmount" | "cardAmount">): string {
++/** "Cash + Knet" for a split bill (only the parts that took money, in the
++ *  till's order Cash, Knet, Card); the plain method otherwise. */
++export function paymentLabel(b: Pick<WholesaleBill, "payment" | "cashAmount" | "knetAmount" | "cardAmount">): string {
+   if (b.payment !== "split") return PAYMENT_LABEL[b.payment];
+-  const parts = ([["Cash", b.cashAmount], ["UPI", b.upiAmount], ["Card", b.cardAmount]] as const).filter(([, v]) => (v || 0) > 0);
++  const parts = ([["Cash", b.cashAmount], ["Knet", b.knetAmount], ["Card", b.cardAmount]] as const).filter(([, v]) => (v || 0) > 0);
+   return parts.map(([t]) => t).join(" + ") || PAYMENT_LABEL.split;
+ }
+ 
+@@ -98,12 +98,12 @@ export interface WholesaleBill {
+   payment: WholesalePayment;
+   /** What the customer handed over (cash payments) — drives the change line. */
+   received: number;
+-  /** For a split payment: how much was paid in cash, by UPI and by card.
+-   *  The UPI share is not a column of its own — on a split bill it is whatever
++  /** For a split payment: how much was paid in cash, by Knet and by card.
++   *  The Knet share is not a column of its own — on a split bill it is whatever
+    *  of the total cash and card did not cover (older splits were only ever cash
+    *  + card, so it reads 0 for them). */
+   cashAmount: number;
+-  upiAmount: number;
++  knetAmount: number;
+   cardAmount: number;
+   /** Who took the money, from the biller signed in on the till. ADMIN PANEL
+    *  ONLY — never printed, never sent to the customer. Written by the server
+@@ -294,11 +294,11 @@ function billFromRow(r: Record<string, unknown>): WholesaleBill {
+     gstPercent: num(r.gst_percent),
+     gstAmount: num(r.gst_amount),
+     total,
+-    payment: (pay === "upi" || pay === "card" || pay === "split" ? pay : "cash") as WholesalePayment,
++    payment: (pay === "knet" || pay === "card" || pay === "split" ? pay : "cash") as WholesalePayment,
+     received: num(r.received, total),
+     cashAmount: num(r.cash_amount),
+-    upiAmount:
+-      pay === "upi" ? total
++    knetAmount:
++      pay === "knet" ? total
+       : pay === "split" ? Math.max(0, round3(total - num(r.cash_amount) - num(r.card_amount)))
+       : 0,
+     cardAmount: num(r.card_amount),
+@@ -457,7 +457,7 @@ export async function saveWholesaleBill(input: {
+   payment: WholesalePayment;
+   received?: number;
+   cashAmount?: number;
+-  upiAmount?: number;
++  knetAmount?: number;
+   cardAmount?: number;
+   deliveryPartner?: string;
+   /** Only so the saved bill reads right on screen straight away. The stored
+@@ -473,8 +473,8 @@ export async function saveWholesaleBill(input: {
+   const payment = input.payment;
+   const cashAmount = payment === "split" ? round3(Math.max(0, input.cashAmount || 0)) : payment === "cash" ? c.total : 0;
+   const cardAmount = payment === "split" ? round3(Math.max(0, input.cardAmount || 0)) : payment === "card" ? c.total : 0;
+-  // Stored implicitly: total − cash − card on a split (see WholesaleBill.upiAmount).
+-  const upiAmount = payment === "split" ? Math.max(0, round3(c.total - cashAmount - cardAmount)) : payment === "upi" ? c.total : 0;
++  // Stored implicitly: total − cash − card on a split (see WholesaleBill.knetAmount).
++  const knetAmount = payment === "split" ? Math.max(0, round3(c.total - cashAmount - cardAmount)) : payment === "knet" ? c.total : 0;
+   const received = payment === "cash" && (input.received || 0) > 0 ? round3(input.received || 0) : c.total;
+   const deliveryPartner = (input.deliveryPartner ?? "").trim();
+   const bill: WholesaleBill = {
+@@ -494,7 +494,7 @@ export async function saveWholesaleBill(input: {
+     payment,
+     received,
+     cashAmount,
+-    upiAmount,
++    knetAmount,
+     cardAmount,
+     biller: (input.biller ?? "").trim(),
+     createdAt,
+diff --git a/supabase/wholesale.sql b/supabase/wholesale.sql
+index 545e71c..d80087b 100644
+--- a/supabase/wholesale.sql
++++ b/supabase/wholesale.sql
+@@ -79,7 +79,7 @@ create table if not exists wholesale_bills (
+   gst_percent    numeric not null default 0,   -- 0 = no VAT invoice
+   gst_amount     numeric not null default 0,
+   total          numeric not null default 0,
+-  payment        text    not null default 'cash',  -- 'cash' | 'upi' | 'card' | 'split'
++  payment        text    not null default 'cash',  -- 'cash' | 'knet' | 'card' | 'split'
+   created_at     bigint  not null default now_ms()
+ );
+ create index if not exists wholesale_bills_customer_idx on wholesale_bills (customer_id);

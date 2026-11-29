@@ -6,14 +6,14 @@ import { publicLink } from "../../lib/publicUrl";
 import { shopIdentity } from "../../lib/shop";
 import { WA } from "../../lib/waLink";
 
-const PAY = { cash: "Cash", upi: "UPI", card: "Card", split: "Split", none: "—" } as const;
+const PAY = { cash: "Cash", knet: "Knet", card: "Card", split: "Split", none: "—" } as const;
 
 /** The parts of a split payment that actually took money, in the till's own
- *  order: Cash, UPI, Card. */
+ *  order: Cash, Knet, Card. */
 const splitParts = (b: Bill) =>
-  ([["Cash", b.cashAmount], ["UPI", b.upiAmount], ["Card", b.cardAmount]] as const).filter(([, v]) => (v || 0) > 0);
+  ([["Cash", b.cashAmount], ["Knet", b.knetAmount], ["Card", b.cardAmount]] as const).filter(([, v]) => (v || 0) > 0);
 
-/** "Cash + UPI" for a split, the plain method otherwise. */
+/** "Cash + Knet" for a split, the plain method otherwise. */
 export const payLabel = (b: Bill) =>
   b.payment === "split" ? splitParts(b).map(([t]) => t).join(" + ") || PAY.split : PAY[b.payment];
 

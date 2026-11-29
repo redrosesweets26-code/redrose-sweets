@@ -79,7 +79,7 @@ create table if not exists wholesale_bills (
   gst_percent    numeric not null default 0,   -- 0 = no VAT invoice
   gst_amount     numeric not null default 0,
   total          numeric not null default 0,
-  payment        text    not null default 'cash',  -- 'cash' | 'upi' | 'card' | 'split'
+  payment        text    not null default 'cash',  -- 'cash' | 'knet' | 'card' | 'split'
   created_at     bigint  not null default now_ms()
 );
 create index if not exists wholesale_bills_customer_idx on wholesale_bills (customer_id);

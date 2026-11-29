@@ -101,8 +101,8 @@ export default function WholesaleOrdersPage() {
       {
         name: "Wholesale bills",
         rows: [
-          ["Invoice", "Billed by", "Customer", "Mobile", "Items", "Subtotal", "Discount", "Delivery", "Delivery partner", "Extra", "VAT %", "VAT amount", "Total", "Payment", "Cash", "UPI", "Card", "Date", "Time"],
-          ...bills.map((b) => [b.id, b.biller, b.customerName, b.customerPhone, b.items.length, b.subtotal, b.discount, b.deliveryFee, b.deliveryPartner, b.extra, b.gstPercent, b.gstAmount, b.total, PAYMENT_LABEL[b.payment], b.payment === "cash" ? b.total : b.cashAmount, b.upiAmount, b.payment === "card" ? b.total : b.cardAmount, fmtDate(b.createdAt), fmtTime(b.createdAt)]),
+          ["Invoice", "Billed by", "Customer", "Mobile", "Items", "Subtotal", "Discount", "Delivery", "Delivery partner", "Extra", "VAT %", "VAT amount", "Total", "Payment", "Cash", "Knet", "Card", "Date", "Time"],
+          ...bills.map((b) => [b.id, b.biller, b.customerName, b.customerPhone, b.items.length, b.subtotal, b.discount, b.deliveryFee, b.deliveryPartner, b.extra, b.gstPercent, b.gstAmount, b.total, PAYMENT_LABEL[b.payment], b.payment === "cash" ? b.total : b.cashAmount, b.knetAmount, b.payment === "card" ? b.total : b.cardAmount, fmtDate(b.createdAt), fmtTime(b.createdAt)]),
           [],
           ["Total", "", "", "", "", round3(bills.reduce((a, b) => a + b.subtotal, 0)), round3(bills.reduce((a, b) => a + b.discount, 0)), round3(bills.reduce((a, b) => a + b.deliveryFee, 0)), "", round3(bills.reduce((a, b) => a + b.extra, 0)), "", round3(bills.reduce((a, b) => a + b.gstAmount, 0)), round3(bills.reduce((a, b) => a + b.total, 0))],
         ],
@@ -141,7 +141,7 @@ export default function WholesaleOrdersPage() {
               [
                 ["all", "All bills"],
                 ["cash", "Cash"],
-                ["upi", "UPI"],
+                ["knet", "Knet"],
                 ["card", "Card"],
                 ["split", "Split"],
               ] as const

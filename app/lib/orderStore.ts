@@ -397,7 +397,7 @@ export function addOrder(input: {
   sessionId?: string;
   /** Admin POS: the sale is paid on the spot, so bill and close it as soon as it is saved. */
   billImmediately?: boolean;
-  /** Payment method recorded on the bill when billImmediately (e.g. 'cash' | 'card' | 'upi'). */
+  /** Payment method recorded on the bill when billImmediately (e.g. 'cash' | 'card' | 'knet'). */
   paidMethod?: string;
   customer?: CustomerInfo;
   deliveryAddress?: DeliveryAddress;

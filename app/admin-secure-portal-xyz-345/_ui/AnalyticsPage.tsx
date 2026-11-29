@@ -336,7 +336,7 @@ export default function AnalyticsPage() {
           ["Payment", "Amount"],
           ["Cash", pay.cash],
           ["Card", pay.card],
-          ["UPI", pay.upi],
+          ["Knet", pay.knet],
         ],
       },
       {
@@ -600,7 +600,7 @@ export default function AnalyticsPage() {
               <dl className="space-y-2 text-[13px]">
                 <div className="flex justify-between"><dt className="text-slate-500">Cash</dt><dd className="font-bold text-slate-900">{rupee(pay.cash)}</dd></div>
                 <div className="flex justify-between"><dt className="text-slate-500">Card</dt><dd className="font-bold text-slate-900">{rupee(pay.card)}</dd></div>
-                <div className="flex justify-between"><dt className="text-slate-500">UPI</dt><dd className="font-bold text-slate-900">{rupee(pay.upi)}</dd></div>
+                <div className="flex justify-between"><dt className="text-slate-500">Knet</dt><dd className="font-bold text-slate-900">{rupee(pay.knet)}</dd></div>
               </dl>
             </Card>
           </div>

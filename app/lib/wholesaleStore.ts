@@ -17,16 +17,16 @@ import { write } from "./dbWrite";
 /* ------------------------------------------------------------------ types */
 
 export type WholesaleUnit = "piece" | "gram";
-export type WholesalePayment = "cash" | "upi" | "card" | "split";
+export type WholesalePayment = "cash" | "knet" | "card" | "split";
 
-export const PAYMENT_LABEL: Record<WholesalePayment, string> = { cash: "Cash", upi: "UPI", card: "Card", split: "Split" };
-export const PAYMENTS: WholesalePayment[] = ["cash", "upi", "card", "split"];
+export const PAYMENT_LABEL: Record<WholesalePayment, string> = { cash: "Cash", knet: "Knet", card: "Card", split: "Split" };
+export const PAYMENTS: WholesalePayment[] = ["cash", "knet", "card", "split"];
 
-/** "Cash + UPI" for a split bill (only the parts that took money, in the
- *  till's order Cash, UPI, Card); the plain method otherwise. */
-export function paymentLabel(b: Pick<WholesaleBill, "payment" | "cashAmount" | "upiAmount" | "cardAmount">): string {
+/** "Cash + Knet" for a split bill (only the parts that took money, in the
+ *  till's order Cash, Knet, Card); the plain method otherwise. */
+export function paymentLabel(b: Pick<WholesaleBill, "payment" | "cashAmount" | "knetAmount" | "cardAmount">): string {
   if (b.payment !== "split") return PAYMENT_LABEL[b.payment];
-  const parts = ([["Cash", b.cashAmount], ["UPI", b.upiAmount], ["Card", b.cardAmount]] as const).filter(([, v]) => (v || 0) > 0);
+  const parts = ([["Cash", b.cashAmount], ["Knet", b.knetAmount], ["Card", b.cardAmount]] as const).filter(([, v]) => (v || 0) > 0);
   return parts.map(([t]) => t).join(" + ") || PAYMENT_LABEL.split;
 }
 
@@ -98,12 +98,12 @@ export interface WholesaleBill {
   payment: WholesalePayment;
   /** What the customer handed over (cash payments) — drives the change line. */
   received: number;
-  /** For a split payment: how much was paid in cash, by UPI and by card.
-   *  The UPI share is not a column of its own — on a split bill it is whatever
+  /** For a split payment: how much was paid in cash, by Knet and by card.
+   *  The Knet share is not a column of its own — on a split bill it is whatever
    *  of the total cash and card did not cover (older splits were only ever cash
    *  + card, so it reads 0 for them). */
   cashAmount: number;
-  upiAmount: number;
+  knetAmount: number;
   cardAmount: number;
   /** Who took the money, from the biller signed in on the till. ADMIN PANEL
    *  ONLY — never printed, never sent to the customer. Written by the server
@@ -294,11 +294,11 @@ function billFromRow(r: Record<string, unknown>): WholesaleBill {
     gstPercent: num(r.gst_percent),
     gstAmount: num(r.gst_amount),
     total,
-    payment: (pay === "upi" || pay === "card" || pay === "split" ? pay : "cash") as WholesalePayment,
+    payment: (pay === "knet" || pay === "card" || pay === "split" ? pay : "cash") as WholesalePayment,
     received: num(r.received, total),
     cashAmount: num(r.cash_amount),
-    upiAmount:
-      pay === "upi" ? total
+    knetAmount:
+      pay === "knet" ? total
       : pay === "split" ? Math.max(0, round3(total - num(r.cash_amount) - num(r.card_amount)))
       : 0,
     cardAmount: num(r.card_amount),
@@ -457,7 +457,7 @@ export async function saveWholesaleBill(input: {
   payment: WholesalePayment;
   received?: number;
   cashAmount?: number;
-  upiAmount?: number;
+  knetAmount?: number;
   cardAmount?: number;
   deliveryPartner?: string;
   /** Only so the saved bill reads right on screen straight away. The stored
@@ -473,8 +473,8 @@ export async function saveWholesaleBill(input: {
   const payment = input.payment;
   const cashAmount = payment === "split" ? round3(Math.max(0, input.cashAmount || 0)) : payment === "cash" ? c.total : 0;
   const cardAmount = payment === "split" ? round3(Math.max(0, input.cardAmount || 0)) : payment === "card" ? c.total : 0;
-  // Stored implicitly: total − cash − card on a split (see WholesaleBill.upiAmount).
-  const upiAmount = payment === "split" ? Math.max(0, round3(c.total - cashAmount - cardAmount)) : payment === "upi" ? c.total : 0;
+  // Stored implicitly: total − cash − card on a split (see WholesaleBill.knetAmount).
+  const knetAmount = payment === "split" ? Math.max(0, round3(c.total - cashAmount - cardAmount)) : payment === "knet" ? c.total : 0;
   const received = payment === "cash" && (input.received || 0) > 0 ? round3(input.received || 0) : c.total;
   const deliveryPartner = (input.deliveryPartner ?? "").trim();
   const bill: WholesaleBill = {
@@ -494,7 +494,7 @@ export async function saveWholesaleBill(input: {
     payment,
     received,
     cashAmount,
-    upiAmount,
+    knetAmount,
     cardAmount,
     biller: (input.biller ?? "").trim(),
     createdAt,

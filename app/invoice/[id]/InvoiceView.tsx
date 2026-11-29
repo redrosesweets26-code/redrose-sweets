@@ -75,7 +75,7 @@ function rehydrate(b: RrBill, orders: Order[] = []): Bill {
   const p = (b.payload ?? null) as Partial<Bill> | null;
   const rebuilt = fromSessionOrders(b.sessionId, orders);
   const payment: Bill["payment"] =
-    b.paidMethod === "cash" || b.paidMethod === "upi" || b.paidMethod === "card" || b.paidMethod === "split"
+    b.paidMethod === "cash" || b.paidMethod === "knet" || b.paidMethod === "card" || b.paidMethod === "split"
       ? b.paidMethod
       : (p?.payment ?? "cash");
   const invoiceNo = resolveInvoiceNo({ invoiceNo: b.invoiceNo || p?.invoiceNo, sessionId: b.sessionId, id: b.id, createdAt: b.createdAt });
@@ -110,7 +110,7 @@ function rehydrate(b: RrBill, orders: Order[] = []): Bill {
       gstPercent: p.gstPercent ?? 0,
       taxableAmount: p.taxableAmount ?? 0,
       cashAmount: p.cashAmount ?? 0,
-      upiAmount: p.upiAmount ?? 0,
+      knetAmount: p.knetAmount ?? 0,
       cardAmount: p.cardAmount ?? 0,
       payment,
       received: p.received ?? (b.total ?? 0),
@@ -149,7 +149,7 @@ function rehydrate(b: RrBill, orders: Order[] = []): Bill {
     gstPercent: 0,
     taxableAmount: 0,
     cashAmount: payment === "cash" ? (b.total ?? 0) : 0,
-    upiAmount: payment === "upi" ? (b.total ?? 0) : 0,
+    knetAmount: payment === "knet" ? (b.total ?? 0) : 0,
     cardAmount: payment === "card" ? (b.total ?? 0) : 0,
     payment,
     received: b.total ?? 0,

@@ -418,7 +418,7 @@ function toBill(b: RrBill, bySession: Map<string, RrOrder[]>, sessions: Map<stri
   const rebuilt = fromSessionOrders(b.sessionId, bySession, sessions);
   const mode = billMode(b, bySession, sessions);
   const payment: Bill["payment"] =
-    b.paidMethod === "cash" || b.paidMethod === "upi" || b.paidMethod === "card" || b.paidMethod === "split"
+    b.paidMethod === "cash" || b.paidMethod === "knet" || b.paidMethod === "card" || b.paidMethod === "split"
       ? b.paidMethod
       : (p?.payment ?? "cash");
   const invoiceNo = resolveInvoiceNo({ invoiceNo: b.invoiceNo || p?.invoiceNo, sessionId: b.sessionId, id: b.id, createdAt: b.createdAt });
@@ -454,7 +454,7 @@ function toBill(b: RrBill, bySession: Map<string, RrOrder[]>, sessions: Map<stri
       gstPercent: p.gstPercent ?? 0,
       taxableAmount: p.taxableAmount ?? 0,
       cashAmount: p.cashAmount ?? 0,
-      upiAmount: p.upiAmount ?? 0,
+      knetAmount: p.knetAmount ?? 0,
       cardAmount: p.cardAmount ?? 0,
       payment,
       received: p.received ?? (b.total ?? 0),
@@ -498,7 +498,7 @@ function toBill(b: RrBill, bySession: Map<string, RrOrder[]>, sessions: Map<stri
     gstPercent: 0,
     taxableAmount: 0,
     cashAmount: payment === "cash" ? (b.total ?? 0) : 0,
-    upiAmount: payment === "upi" ? (b.total ?? 0) : 0,
+    knetAmount: payment === "knet" ? (b.total ?? 0) : 0,
     cardAmount: payment === "card" ? (b.total ?? 0) : 0,
     payment,
     received: b.total ?? 0,
@@ -1163,7 +1163,7 @@ export function AdminProvider({
             const received = Number(args.received ?? total);
             const cashAmount = payment === "split" ? Number(args.cashAmount ?? 0) : payment === "cash" ? total : 0;
             const cardAmount = payment === "split" ? Number(args.cardAmount ?? 0) : payment === "card" ? total : 0;
-            const upiAmount = payment === "split" ? Number(args.upiAmount ?? 0) : payment === "upi" ? total : 0;
+            const knetAmount = payment === "split" ? Number(args.knetAmount ?? 0) : payment === "knet" ? total : 0;
             const change = payment === "cash" && received > total ? Math.round((received - total) * 1000) / 1000 : 0;
             const sessionId = (args.sessionId as string | undefined) ?? null;
             // Alphanumeric tail matching the API id regex (BL-… + alphanum).
@@ -1211,7 +1211,7 @@ export function AdminProvider({
               gstPercent,
               taxableAmount: taxable,
               cashAmount,
-              upiAmount,
+              knetAmount,
               cardAmount,
               payment,
               received,

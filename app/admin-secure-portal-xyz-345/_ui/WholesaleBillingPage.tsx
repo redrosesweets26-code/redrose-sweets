@@ -87,7 +87,7 @@ export default function WholesaleBillingPage() {
   const [pay, setPay] = useDraft<WholesalePayment>(ns, "pay", "cash");
   const [received, setReceived] = useDraft(ns, "received", "");
   const [splitCash, setSplitCash] = useDraft(ns, "splitCash", "");
-  const [splitUpi, setSplitUpi] = useDraft(ns, "splitUpi", "");
+  const [splitKnet, setSplitKnet] = useDraft(ns, "splitKnet", "");
   const [splitCard, setSplitCard] = useDraft(ns, "splitCard", "");
   const [noBiller, setNoBiller] = useState(false);
   const [saveOpen, setSaveOpen] = useState(false);
@@ -136,7 +136,7 @@ export default function WholesaleBillingPage() {
     setLines([blank()]);
     setMType("amount"); setMVal(""); setIsDelivery(false); setDelivery(""); setPartner(""); setExtra("");
     setIsGst(false); setGstPct(DEFAULT_VAT);
-    setPay("cash"); setReceived(""); setSplitCash(""); setSplitUpi(""); setSplitCard("");
+    setPay("cash"); setReceived(""); setSplitCash(""); setSplitKnet(""); setSplitCard("");
   };
 
   /* ---------- totals ---------- */
@@ -175,17 +175,17 @@ export default function WholesaleBillingPage() {
   const recv = Number(received) || 0;
   const change = pay === "cash" && recv > 0 ? round3(recv - calc.total) : 0;
 
-  /* Split: Cash, UPI and Card — the same order as the payment buttons. Typing
-     the cash or the UPI part fills Card with whatever is left of the total. */
+  /* Split: Cash, Knet and Card — the same order as the payment buttons. Typing
+     the cash or the Knet part fills Card with whatever is left of the total. */
   const sCash = Number(splitCash) || 0;
-  const sUpi = Number(splitUpi) || 0;
+  const sKnet = Number(splitKnet) || 0;
   const sCard = Number(splitCard) || 0;
-  const leftFor = (cash: number, upi: number) => {
-    const left = round3(calc.total - cash - upi);
+  const leftFor = (cash: number, knet: number) => {
+    const left = round3(calc.total - cash - knet);
     return left > 0 ? String(left) : "";
   };
-  const splitOff = round3(calc.total - sCash - sUpi - sCard);
-  const splitParts = [sCash, sUpi, sCard].filter((v) => v > 0).length;
+  const splitOff = round3(calc.total - sCash - sKnet - sCard);
+  const splitParts = [sCash, sKnet, sCard].filter((v) => v > 0).length;
 
   const problems: string[] = [];
   if (!items.length) problems.push("Add at least one item.");
@@ -194,8 +194,8 @@ export default function WholesaleBillingPage() {
   if (isDelivery && !partner) problems.push("Choose the delivery partner.");
   if (isGst && !(gstPct !== "" && Number(gstPct) >= 0 && Number(gstPct) <= 100)) problems.push("VAT should be a percentage between 0 and 100.");
   if (pay === "cash" && recv > 0 && recv < calc.total) problems.push("Amount received is less than the total.");
-  if (pay === "split" && splitParts < 2) problems.push("Split payment: enter at least two of cash, UPI and card.");
-  else if (pay === "split" && splitOff !== 0) problems.push(`Split payment: cash + UPI + card should equal ${rupee(calc.total)}.`);
+  if (pay === "split" && splitParts < 2) problems.push("Split payment: enter at least two of cash, Knet and card.");
+  else if (pay === "split" && splitOff !== 0) problems.push(`Split payment: cash + Knet + card should equal ${rupee(calc.total)}.`);
   if (phone && !okPhone(phone)) problems.push("Enter the mobile number (8 digits for Kuwait, or with country code).");
   /* While we are still asking the server who is signed in, hold the save: the
      bill row goes up in the background, so letting it through for that moment
@@ -226,7 +226,7 @@ export default function WholesaleBillingPage() {
       payment: pay,
       received: recv,
       cashAmount: sCash,
-      upiAmount: sUpi,
+      knetAmount: sKnet,
       cardAmount: sCard,
       deliveryPartner: isDelivery ? partner : "",
       biller: biller.current ?? "",
@@ -547,7 +547,7 @@ export default function WholesaleBillingPage() {
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-slate-500">Payment</span>
                 <div className="grid w-full grid-cols-4 gap-1 rounded-xl bg-slate-100 p-1">
-                  {(["cash", "upi", "card", "split"] as const).map((p) => (
+                  {(["cash", "knet", "card", "split"] as const).map((p) => (
                     <button key={p} type="button" onClick={() => setPay(p)} className={cx("h-8 rounded-lg px-1 text-[12px] font-bold uppercase transition", pay === p ? "bg-white text-slate-900 shadow" : "text-slate-500")}>
                       {p}
                     </button>
@@ -571,18 +571,18 @@ export default function WholesaleBillingPage() {
                   <div className="grid grid-cols-3 gap-2">
                     <label>
                       <span className="mb-1 block text-[12px] font-bold text-slate-700">Cash (KD)</span>
-                      <input type="number" min={0} inputMode="decimal" placeholder="0.00" className="h-12 w-full rounded-xl border border-slate-300 px-3 text-[16px] font-bold outline-none focus:border-slate-400 focus:ring-4 focus:ring-slate-100" value={splitCash} onChange={(e) => (setSplitCash(e.target.value), setSplitCard(leftFor(Number(e.target.value) || 0, sUpi)))} />
+                      <input type="number" min={0} inputMode="decimal" placeholder="0.00" className="h-12 w-full rounded-xl border border-slate-300 px-3 text-[16px] font-bold outline-none focus:border-slate-400 focus:ring-4 focus:ring-slate-100" value={splitCash} onChange={(e) => (setSplitCash(e.target.value), setSplitCard(leftFor(Number(e.target.value) || 0, sKnet)))} />
                     </label>
                     <label>
-                      <span className="mb-1 block text-[12px] font-bold text-slate-700">UPI (KD)</span>
-                      <input type="number" min={0} inputMode="decimal" placeholder="0.00" className="h-12 w-full rounded-xl border border-slate-300 px-3 text-[16px] font-bold outline-none focus:border-slate-400 focus:ring-4 focus:ring-slate-100" value={splitUpi} onChange={(e) => (setSplitUpi(e.target.value), setSplitCard(leftFor(sCash, Number(e.target.value) || 0)))} />
+                      <span className="mb-1 block text-[12px] font-bold text-slate-700">Knet (KD)</span>
+                      <input type="number" min={0} inputMode="decimal" placeholder="0.00" className="h-12 w-full rounded-xl border border-slate-300 px-3 text-[16px] font-bold outline-none focus:border-slate-400 focus:ring-4 focus:ring-slate-100" value={splitKnet} onChange={(e) => (setSplitKnet(e.target.value), setSplitCard(leftFor(sCash, Number(e.target.value) || 0)))} />
                     </label>
                     <label>
                       <span className="mb-1 block text-[12px] font-bold text-slate-700">Card (KD)</span>
                       <input type="number" min={0} inputMode="decimal" placeholder="0.00" className="h-12 w-full rounded-xl border border-slate-300 px-3 text-[16px] font-bold outline-none focus:border-slate-400 focus:ring-4 focus:ring-slate-100" value={splitCard} onChange={(e) => setSplitCard(e.target.value)} />
                     </label>
                   </div>
-                  {(sCash > 0 || sUpi > 0 || sCard > 0) && (
+                  {(sCash > 0 || sKnet > 0 || sCard > 0) && (
                     <p className={cx("flex justify-between text-[13px] font-semibold", splitOff === 0 ? "text-emerald-600" : "text-red-600")}>
                       <span>{splitOff === 0 ? "Adds up to the total" : splitOff > 0 ? "Still to collect" : "Over by"}</span>
                       <span>{splitOff === 0 ? rupee(calc.total) : rupee(Math.abs(splitOff))}</span>
@@ -590,7 +590,7 @@ export default function WholesaleBillingPage() {
                   )}
                 </div>
               ) : (
-                <p className="text-[12.5px] text-slate-500">Collect {rupee(calc.total)} by {pay === "upi" ? "UPI" : "card"}, then complete the bill.</p>
+                <p className="text-[12.5px] text-slate-500">Collect {rupee(calc.total)} by {pay === "knet" ? "Knet" : "card"}, then complete the bill.</p>
               )}
             </div>
 

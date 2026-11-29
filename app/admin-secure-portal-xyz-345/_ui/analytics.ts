@@ -203,14 +203,14 @@ export function gstReport(bills: Bill[]) {
 
 /** Money taken per method. A split bill adds its cash part to Cash and its card part to Card. */
 export function paymentStats(bills: Bill[]) {
-  let cash = 0, upi = 0, card = 0, splitN = 0;
+  let cash = 0, knet = 0, card = 0, splitN = 0;
   for (const b of bills) {
     cash += b.cashAmount;
-    upi += b.upiAmount;
+    knet += b.knetAmount;
     card += b.cardAmount;
     if (b.payment === "split") splitN++;
   }
-  return { cash, upi, card, splitN };
+  return { cash, knet, card, splitN };
 }
 
 /** Counter deliveries handed to a third-party partner. One row per configured

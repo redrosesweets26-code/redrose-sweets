@@ -22,7 +22,7 @@ export type OrderSource = "customer" | "waiter" | "admin" | "counter";
 export type BillSource = "tab" | "counter";
 export type DiscountType = "percent" | "amount" | "none";
 export type CouponSource = "customer" | "admin" | "guest";
-export type PayMethod = "cash" | "upi" | "card" | "split" | "none";
+export type PayMethod = "cash" | "knet" | "card" | "split" | "none";
 
 export interface Product {
   id: string;
@@ -104,7 +104,7 @@ export interface Order {
 }
 
 export type BillStatus = "completed" | "void";
-export type Payment = "cash" | "upi" | "card" | "split" | "none";
+export type Payment = "cash" | "knet" | "card" | "split" | "none";
 
 export interface Bill {
   id: string;
@@ -144,7 +144,7 @@ export interface Bill {
   gstPercent: number;
   taxableAmount: number;
   cashAmount: number;
-  upiAmount: number;
+  knetAmount: number;
   cardAmount: number;
   payment: PayMethod;
   received: number;
