@@ -4,7 +4,7 @@ import { ImageResponse } from 'next/og';
 // Placed at the app root so every indexable page (home, menu) gets a branded
 // 1200×630 share card without shipping a static asset. Typographic by design:
 // no font fetch, no remote image load — so it can never fail to render.
-export const alt = 'Red Rose Sweets — Baklava & Arabic Pastry in Al Qurain, Kuwait';
+export const alt = 'Red Rose Sweets — Arabic & French Pastry in Al Qurain, Kuwait';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 

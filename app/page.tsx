@@ -265,7 +265,7 @@ const ORIGIN = siteOrigin();
 // title/description, the canonical, and the structured data. (Everything else
 // is the menu, a staff console, or a private per-customer document.)
 export const metadata: Metadata = {
-  title: { absolute: 'Red Rose Sweets — Baklava & Arabic Pastry in Al Qurain, Kuwait' },
+  title: { absolute: 'Red Rose Sweets — Arabic & French Pastry in Al Qurain, Kuwait' },
   description:
     'Red Rose Sweets in Al Qurain, Kuwait — fresh baklava, maamoul, kunafa, Medjool dates and French pastry, hand-tied gift hampers and same-day delivery across Kuwait.',
   alternates: { canonical: '/' },
@@ -274,13 +274,13 @@ export const metadata: Metadata = {
     siteName: 'Red Rose Sweets',
     locale: 'en_KW',
     url: '/',
-    title: 'Red Rose Sweets — Baklava & Arabic Pastry in Al Qurain, Kuwait',
+    title: 'Red Rose Sweets — Arabic & French Pastry in Al Qurain, Kuwait',
     description:
       'Fresh baklava, maamoul, kunafa and French pastry, gift hampers and same-day delivery across Kuwait.',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Red Rose Sweets — Baklava & Arabic Pastry in Kuwait',
+    title: 'Red Rose Sweets — Arabic & French Pastry in Kuwait',
     description:
       'Fresh baklava, maamoul, kunafa and French pastry, gift hampers and same-day delivery across Kuwait.',
   },
